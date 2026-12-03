@@ -39,8 +39,8 @@ test("incoming HTML is confined to a script-disabled sandbox with remote images 
 });
 test("all admin replies and new drafts send both safe HTML and plain text",()=>{
   assert.match(api,/campAdminEmailHtml\(text, admin\.signature/);
-  assert.match(api,/\{ text: signed, html, reply_all: false \}/);
-  assert.match(api,/text: signed, html \}/);
+  assert.match(api,/\{ text: signed, html, \.\.\.files, reply_all: false \}/);
+  assert.match(api,/text: signed, html, \.\.\.files \}/);
   assert.match(branding,/select\("logo_path"\)/);
   assert.match(branding,/camp-rise-again-branding/);
   assert.match(api,/currentCampLogoUrl/);

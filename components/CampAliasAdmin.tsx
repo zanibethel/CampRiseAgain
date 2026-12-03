@@ -5,6 +5,7 @@ import {campAliasMessagePreview} from "@/lib/camp-alias-message-preview";
 import {aliasLocalPart} from "@/lib/camp-custom-alias";
 import type { CampMailboxGuard } from "@/lib/camp-admin-mailboxes";
 import styles from "./camp-admin-workspace.module.css";
+import {CampMailAttachmentFields, describeCampMailFiles, encodeCampMailFiles} from "./CampMailAttachmentFields";
 export type CampAlias={local_part:string;label:string;enabled:boolean;access_emails:string[];forwarder_ids:string[]};
 type Person={id:string;email:string;display_name:string};
 type Message={id:string;direction:string;from_email:string;to_email:string;subject:string;body?:string;state:string;read_at:string|null;archived:boolean;created_at:string;attachment_names:string[];archive_complete?:boolean;html_body?:string;files?:{id:string;filename:string;byte_size:number;ready:boolean}[];deliveries?:{forwarder_id:string;state:string;attempts:number}[]};
@@ -39,10 +40,11 @@ export default function CampAliasAdmin({mode,mailbox,onGuardChange}:{mode:"setti
   const [to,setTo]=useState(""),[subject,setSubject]=useState(""),[body,setBody]=useState(""),[replyId,setReplyId]=useState("");
   const [status,setStatus]=useState(""),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
   const request=useRef(""),generation=useRef(0);
+  const [files,setFiles]=useState<File[]>([]);
   const [filter,setFilter]=useState(""),[opened,setOpened]=useState(false),[composing,setComposing]=useState(false);
   const details=useRef<HTMLHeadingElement>(null), list=useRef<HTMLInputElement>(null);
   const backToList=useRef(false);
-  const dirty=Boolean(body.trim()||(!replyId&&(to.trim()||subject.trim()))||uncertain);
+  const dirty=Boolean(files.length||body.trim()||(!replyId&&(to.trim()||subject.trim()))||uncertain);
   useEffect(()=>{onGuardChange?.({busy,dirty});},[busy,dirty,onGuardChange]);
   const messageId=message?.id;
   useEffect(()=>{
@@ -52,7 +54,7 @@ export default function CampAliasAdmin({mode,mailbox,onGuardChange}:{mode:"setti
   },[messageId,opened,composing]);
   function discardDraft() {
     if(dirty&&!window.confirm("Discard this draft? If a send was not confirmed, check Sent before trying again."))return false;
-    setTo("");setSubject("");setBody("");setReplyId("");setUncertain(false);request.current="";
+    setTo("");setSubject("");setBody("");setReplyId("");setFiles([]);setUncertain(false);request.current="";
     return true;
   }
   function closeDetail() {
@@ -91,10 +93,11 @@ export default function CampAliasAdmin({mode,mailbox,onGuardChange}:{mode:"setti
   }
   async function send(){
     if(!selected||!body.trim()||(!replyId&&(!to.trim()||!subject.trim()))||uncertain)return;
-    if(!window.confirm("Send this official Camp Rise Again email?"))return;
+    if(!window.confirm("Send this official Camp Rise Again email?\n\nFrom: "+selected+"@campriseagain.org\nTo: "+to+"\nSubject: "+subject+describeCampMailFiles(files)+"\n\nSending cannot be undone."))return;
     setBusy(true);setStatus("");request.current ||= crypto.randomUUID();
-    try{await campAliasRequest({}, {action:"send",local_part:selected,request_id:request.current,reply_to_id:replyId||null,to_email:to,subject,body});
-      request.current="";setBody("");setTo("");setSubject("");setReplyId("");setComposing(false);setStatus("Message sent. Check Sent for a copy.");}
+    try{const attachments=await encodeCampMailFiles(files);
+      await campAliasRequest({}, {action:"send",local_part:selected,request_id:request.current,reply_to_id:replyId||null,to_email:to,subject,body,attachments});
+      request.current="";setBody("");setTo("");setSubject("");setReplyId("");setFiles([]);setComposing(false);setStatus("Message sent. Check Sent for a copy.");}
     catch(e){setUncertain(true);setStatus(errorText(e)+" Check Sent before composing again.");}finally{setBusy(false);}
   }
   async function download(fileId:string){
@@ -165,6 +168,7 @@ export default function CampAliasAdmin({mode,mailbox,onGuardChange}:{mode:"setti
         <div className="field"><label htmlFor="camp-alias-to">To</label><input id="camp-alias-to" required type="email" value={to} disabled={!!replyId||busy||uncertain} onChange={e=>setTo(e.target.value)}/></div>
         <div className="field"><label htmlFor="camp-alias-subject">Subject</label><input id="camp-alias-subject" required value={subject} disabled={!!replyId||busy||uncertain} onChange={e=>setSubject(e.target.value)} maxLength={160}/></div>
         <div className="field"><label htmlFor="camp-alias-message">Message</label><textarea id="camp-alias-message" required value={body} disabled={busy||uncertain} onChange={e=>setBody(e.target.value)} maxLength={12000}/></div>
+        <CampMailAttachmentFields id="camp-alias-files" files={files} onChange={next=>{setFiles(next);request.current="";}} disabled={busy||uncertain}/>
         <div className="actions">
           <button type="submit" className="btn btn-primary" disabled={busy||uncertain||!body.trim()||!mailbox?.enabled}>Review &amp; Send</button>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>{if(uncertain&&!window.confirm("Have you reviewed Sent and confirmed this is not a duplicate?"))return;if(discardDraft())setComposing(false);}}>Cancel</button>
