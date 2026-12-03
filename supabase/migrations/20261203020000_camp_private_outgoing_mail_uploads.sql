@@ -1,6 +1,6 @@
 -- Outgoing message staging only. This does not change the incoming attachment vault.
 insert into storage.buckets (id,name,public,file_size_limit)
-values ('camp-mail-outgoing','camp-mail-outgoing',false,15728640);
+values ('camp-mail-outgoing','camp-mail-outgoing',false,25000000);
 
 -- Permissive grants in other applications sharing this project cannot widen the
 -- dedicated Camp bucket. Objects use exactly user-id/request-id/file-id.

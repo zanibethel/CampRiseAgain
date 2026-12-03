@@ -18,8 +18,8 @@ const {readCampMailStagedFiles}=load("lib/camp-mail-staged-files.ts",{
 });
 const owner="11111111-1111-4111-a111-111111111111",request="22222222-2222-4222-a222-222222222222",id="33333333-3333-4333-a333-333333333333";
 const token="fixture."+Buffer.from(JSON.stringify({sub:owner})).toString("base64url")+".fixture";
-test("15 MiB staged file is read using the same admin token and sent as actual bytes",async()=>{
- const bytes=Buffer.alloc(15*2**20,17), ref={id,filename:"Sample.pdf",size:bytes.length};
+test("25 MB staged file is read using the same admin token and sent as actual bytes",async()=>{
+ const bytes=Buffer.alloc(25_000_000,17), ref={id,filename:"Sample.pdf",size:bytes.length};
  const [file]=await readCampMailStagedFiles([ref],request,token,async(url,options)=>{
    assert.equal(url,cfg.SUPABASE_URL+"/storage/v1/object/authenticated/camp-mail-outgoing/"+owner+"/"+request+"/"+id+".pdf");
    assert.equal(options.headers.Authorization,"Bearer "+token);
@@ -29,6 +29,9 @@ test("15 MiB staged file is read using the same admin token and sent as actual b
  assert.equal(file.filename,"Sample.pdf");
  assert.equal(file.contentType,"application/pdf");
  assert.deepEqual(Buffer.from(file.content,"base64"),bytes);
+ // Allow for MIME line breaks and a generous envelope margin below Resend’s 40 MB limit.
+ const wireBytes=file.content.length+2*Math.ceil(file.content.length/76)+100_000;
+ assert.ok(wireBytes<40_000_000);
 });
 test("sizes, duplicate IDs, link references and inaccessible files fail closed",async()=>{
  const okay={id,filename:"sample.png",size:10}, never=()=>assert.fail("No storage access allowed");
@@ -45,8 +48,15 @@ test("inbound API keeps its small request limit; raw large uploads must use priv
  assert.throws(()=>errors.validateCampMailAttachments([{filename:"example.pdf",content:inline}]),/uploaded first/);
  assert.ok(errors.maxCampMailRequestBytes<4_500_000);
  const sql=readFileSync(new URL("../supabase/migrations/20261203020000_camp_private_outgoing_mail_uploads.sql",import.meta.url),"utf8");
- assert.match(sql,/false,15728640/);
+ assert.match(sql,/false,25000000/);
  assert.match(sql,/as restrictive to authenticated/);
  assert.match(sql,/storage\.foldername\(name\)\)\[1\] = \(select auth\.uid\(\)\)::text/);
  assert.match(sql,/grant execute on function public\.camp_expired_outgoing_mail_files\(\) to service_role/);
+});
+
+test("25 MB is a combined decimal cap rather than a per-file limit",()=>{
+ const size=policy.maxCampMailAttachmentBytes;
+ assert.equal(size,25_000_000);
+ assert.equal(policy.campMailFileError([{name:"a.pdf",size:13_000_000},{name:"b.pdf",size:12_000_000}]),null);
+ assert.match(policy.campMailFileError([{name:"a.pdf",size:13_000_000},{name:"b.pdf",size:12_000_001}]),/25 MB/);
 });

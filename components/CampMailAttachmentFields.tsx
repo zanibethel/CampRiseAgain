@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import {getSupabaseBrowserClient} from "@/lib/supabase-browser";
-import { campMailAttachmentAccept, campMailAttachmentGuide, campMailContentType, campMailFileError, campMailOutgoingBucket, maxCampMailInlineBytes } from "@/lib/camp-mail-attachment-policy";
+import { campMailAttachmentAccept, campMailAttachmentGuide, campMailLargeDeliveryWarningBytes, campMailContentType, campMailFileError, campMailOutgoingBucket, maxCampMailInlineBytes } from "@/lib/camp-mail-attachment-policy";
 
 export function CampMailAttachmentFields({id,files,onChange,disabled}:{
   id:string;files:File[];onChange:(files:File[])=>void;disabled:boolean;
@@ -20,6 +20,7 @@ export function CampMailAttachmentFields({id,files,onChange,disabled}:{
       }}/>
     <small id={id+"-help"}>{campMailAttachmentGuide}</small>
     {error&&<p role="status">{error}</p>}
+    {files.reduce((sum,file)=>sum+file.size,0)>campMailLargeDeliveryWarningBytes&&<small style={{display:"block"}}>Some recipients may reject emails this large. You can send fewer files per email if delivery fails.</small>}
     {files.length>0&&<ul>{files.map((file,index)=><li key={index+":"+file.name} style={{overflowWrap:"anywhere"}}>
       {file.name} · {Math.max(1,Math.ceil(file.size/1024))} KB{" "}
       <button type="button" disabled={disabled} aria-label={"Remove "+file.name}
