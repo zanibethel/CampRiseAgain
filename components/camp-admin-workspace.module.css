@@ -1,0 +1,47 @@
+.header{background:#fcfdf9;border-bottom:1px solid #e0e9df;color:#153b30}
+.headerInner{display:flex;justify-content:space-between;align-items:center;max-width:1040px;margin:auto;padding:12px clamp(16px,4vw,32px);gap:12px}
+.brand{display:flex;align-items:center;gap:10px;background:none;border:0;color:inherit;text-align:left;font:inherit;padding:0;cursor:pointer;min-height:44px}
+.brandMark{display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:13px;background:#174534;color:white}
+.brand strong,.brand small{display:block}.brand small{font-size:.61rem;letter-spacing:.13em;color:#52675d;font-weight:800}
+.signOut,.contextBack{border:1px solid #d4e2d8;border-radius:11px;background:#fff;color:#164331;font:inherit;font-size:.88rem;font-weight:700;min-height:44px;padding:8px 12px;cursor:pointer}
+.workspace{max-width:1040px;margin:auto;padding:24px clamp(16px,4vw,32px) 48px;min-width:0}
+.workspace h1{font-size:clamp(1.8rem,5vw,2.5rem);line-height:1.15;margin:0 0 9px;color:#153b30}
+.eyebrow{margin:0 0 9px;font-size:.69rem;letter-spacing:.16em;font-weight:800;color:#3c6352}
+.description{margin:0 0 24px;color:#506359}
+.nav{display:flex;justify-content:center;gap:6px;padding:7px 18px;background:#fcfdf9;border-bottom:1px solid #e0e9df}
+.nav button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:45px;border-radius:11px;border:0;padding:6px 13px;background:none;color:#365447;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
+.nav button[aria-current=page]{background:#e1eee3;color:#124733}
+.nav button span{display:grid;place-items:center}
+.quickGrid,.directory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px}
+.quick,.moreCard,.toolGroup,.inboxShell{border:1px solid #dfe8df;border-radius:16px;background:#fff}
+.quick{display:flex;align-items:center;gap:12px;padding:14px 12px;text-align:left;color:#183d31;font:inherit;cursor:pointer;width:100%;min-width:0}
+.quickIcon{display:grid;place-items:center;flex:0 0 43px;height:43px;border-radius:12px;background:#e7f1e7;color:#184d38}
+.quick strong,.quick small{display:block}.quick small{font-size:.8rem;color:#50665b}
+.chevron{font-size:1.35rem;margin-left:auto;color:#3c6352}
+.moreCard{background:#eef2e8;margin-top:20px;padding:15px;display:flex;align-items:center;justify-content:space-between;gap:10px;color:#284c3b;flex-wrap:wrap}
+.moreCard button,.toolGroup button{cursor:pointer;font:inherit;font-weight:700;text-align:left;color:#153b30;border:0;background:none;min-height:44px}
+.moreCard button span,.toolGroup button span{margin-left:8px}.directory{margin-top:16px}
+.toolGroup{padding:12px 15px}.toolGroup h2{font-size:1rem;margin:4px 0 6px;color:#315744}
+.toolGroup button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:5px 0;border-top:1px solid #edf2ed}
+.publicLink{display:inline-block;margin-top:20px;color:#184d38;font-weight:700}
+.contextBack{margin:0 0 12px}
+.inboxShell{padding:clamp(12px,3vw,23px);min-width:0;color:#153b30}
+.inboxHeader{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.inboxHeader h1{margin-bottom:0}.picker{display:grid;gap:5px;min-width:0;width:min(100%,420px);margin-bottom:10px}
+.picker label{color:#476258;font-size:.85rem;font-weight:750}
+.picker select{background:#f6faf6;border:1px solid #c9dcd0;border-radius:11px;color:#143e31;font:inherit;padding:10px 12px;min-height:46px;width:100%;min-width:0}
+.mailPane{margin-top:12px;min-width:0}
+.mailPane :global(.form-card){border:0;border-radius:0;box-shadow:none;background:none;padding:0;margin:0}
+.mailPane :global(.card){overflow-wrap:anywhere;min-width:0}
+.mailPane :global(.actions){display:flex;gap:8px;flex-wrap:wrap}
+.inboxShell :global(.btn){min-height:44px}
+.focusTarget{scroll-margin-top:18px;outline:none}
+.focusTarget:focus-visible{outline:2px solid #358053;outline-offset:3px}
+@media(max-width:680px){
+ .workspace{padding-top:19px;padding-bottom:calc(97px + env(safe-area-inset-bottom))}
+ .nav{position:fixed;z-index:40;bottom:0;left:0;right:0;padding:5px 8px calc(7px + env(safe-area-inset-bottom));border-bottom:0;border-top:1px solid #dce7dd;box-shadow:0 -4px 14px #173a2810}
+ .nav button{flex:1 1 0;flex-direction:column;gap:3px;padding:5px 2px;font-size:.72rem;min-width:0}
+ .nav button svg{width:20px;height:20px}
+ .quickGrid,.directory{grid-template-columns:1fr}
+ .headerInner{padding-block:8px}
+}
