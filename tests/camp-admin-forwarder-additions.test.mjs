@@ -12,7 +12,7 @@ test("Camp administrator membership is shared and all gates check active directo
   assert.ok(migration.includes("private.camp_rise_again_is_admin()"));
   const browser=read("app/admin/page.tsx");
   assert.ok(browser.includes('fetch("/api/admin/request-sign-in-link"'));
-  assert.ok(browser.includes('label: "Admin Management"'));
+  assert.match(read("components/CampAdminNavigation.tsx"), /\["admins","Admin Management"\]/);
   assert.ok(browser.includes("campAdminAllowed("));
   const bridge=read("supabase/functions/camp-email-bridge/index.ts");
   assert.ok(bridge.includes('if (action === "admin_team_add")'));

@@ -65,8 +65,8 @@ test("HTML email escapes untrusted message and signature text, preserving paragr
   assert.ok(campAdminEmailHtml("hi","Team","javascript:alert(1)").includes(campMailFallbackLogo()));
 });
 test("admin inbox is accessible from CRM contacts and independent of newsletters",()=>{
-  assert.match(admin,/id: "inbox", label: "Camp Email Inbox"/);
-  assert.match(admin,/CampInboxAdmin initialTo=\{composeTo\}/);
+  assert.match(admin,/activeSection === "inbox"/);
+  assert.match(admin,/CampMailWorkspace initialTo=\{composeTo\} initialContact=\{historyFor\}/);
   assert.match(crm,/Send Official Email/);
   assert.match(api,/\/drafts/);
   assert.doesNotMatch(api,/admin_campaign_begin|admin_campaign_eligible/);

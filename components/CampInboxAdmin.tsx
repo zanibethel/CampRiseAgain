@@ -3,7 +3,8 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
-type Box = "info" | "volunteer" | "forms";
+import type { CampMailboxGuard, CampSharedBox as Box } from "@/lib/camp-admin-mailboxes";
+import styles from "./camp-admin-workspace.module.css";
 type Folder = "inbox" | "sent" | "archive";
 type Thread = {
   id: string; subject: string; from?: string; to?: string[]; read?: boolean;
@@ -13,11 +14,6 @@ type Mail = {
   id: string; from: string; to?: string[]; reply_to?: string[] | string; subject?: string; direction: string;
   received_at?: string; text?: string; html?: string; attachments?: {filename?: string;size?: number}[];
 };
-const boxes: {id:Box;name:string;address:string}[] = [
-  {id:"info",name:"General",address:"info@campriseagain.org"},
-  {id:"volunteer",name:"Volunteers",address:"volunteer@campriseagain.org"},
-  {id:"forms",name:"Forms",address:"forms@campriseagain.org"},
-];
 const folders: {id:Folder;label:string}[] = [
   {id:"inbox",label:"Inbox"}, {id:"sent",label:"Sent"}, {id:"archive",label:"Archived"},
 ];
@@ -41,8 +37,7 @@ async function mailRequest(method:"GET"|"POST"|"PATCH",query:Record<string,strin
   if(!result.ok)throw new Error(json.error||"Mail request failed.");
   return json;
 }
-export default function CampInboxAdmin({initialTo="",initialContact=""}:{initialTo?:string;initialContact?:string}) {
-  const [box,setBox]=useState<Box>("info");
+export default function CampInboxAdmin({box,initialTo="",initialContact="",onGuardChange}:{box:Box;initialTo?:string;initialContact?:string;onGuardChange:(guard:CampMailboxGuard)=>void}) {
   const [folder,setFolder]=useState<Folder>("inbox");
   const [contact,setContact]=useState(initialContact);
   const [threads,setThreads]=useState<Thread[]>([]);
@@ -66,6 +61,30 @@ export default function CampInboxAdmin({initialTo="",initialContact=""}:{initial
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [filter,setFilter]=useState("");
+
+  const detailRef=useRef<HTMLHeadingElement>(null);
+  const conversationListRef=useRef<HTMLInputElement>(null);
+  const restoreListFocus=useRef(false);
+  const dirty=Boolean((compose&&(subject.trim()||body.trim()||recipient.trim()!==initialTo.trim()))||reply.trim()||sendUncertain||replyUncertain);
+  useEffect(()=>{onGuardChange({busy,dirty});},[busy,dirty,onGuardChange]);
+  const activeId=active?.id;
+  useEffect(()=>{
+    if(activeId||compose){
+      detailRef.current?.focus({preventScroll:true});
+      detailRef.current?.scrollIntoView({block:"nearest"});
+    }else if(restoreListFocus.current){
+      restoreListFocus.current=false;
+      conversationListRef.current?.focus();
+    }
+  },[activeId,compose]);
+  function canDiscard() {
+    return !dirty||window.confirm("Discard this draft? If a send was not confirmed, check Sent before trying again.");
+  }
+  function closeDetail() {
+    if(!canDiscard())return;
+    setReply("");setReplyUncertain(false);setSendUncertain(false);
+    restoreListFocus.current=true;setActive(null);setMessage(null);setCompose(false);
+  }
 
   const loadThreads=useCallback(async(nextBox:Box,nextFolder:Folder,cursor?:string,contactEmail="")=>{
     const result=await mailRequest("GET",{view:"threads",inbox:nextBox,folder:nextFolder,
@@ -92,7 +111,7 @@ export default function CampInboxAdmin({initialTo="",initialContact=""}:{initial
   const replyRecipient=replyTarget
     ? (Array.isArray(replyTarget.reply_to) ? replyTarget.reply_to.join(", ") : replyTarget.reply_to)||replyTarget.from
     : "";
-  const currentAddress=boxes.find(b=>b.id===box)?.address||"info@campriseagain.org";
+  const currentAddress=box+"@campriseagain.org";
   // Keep received HTML in an opaque sandboxed document, not in the admin DOM.
   // Remote images are disabled by default because opening them tracks the reader.
   const htmlPreview=useMemo(()=>{
@@ -131,6 +150,8 @@ export default function CampInboxAdmin({initialTo="",initialContact=""}:{initial
     }catch(error){setStatus(error instanceof Error?error.message:"Could not read message.");}
   }
   function startCompose(to="") {
+    if(!canDiscard())return;
+    setReply("");setReplyUncertain(false);
     setCompose(true);setActive(null);setMessage(null);setRecipient(to);
     setSubject("");setBody("");setStatus("");
     composeRequest.current=null;setSendUncertain(false);
@@ -182,7 +203,8 @@ export default function CampInboxAdmin({initialTo="",initialContact=""}:{initial
     finally{setBusy(false);}
   }
   async function archiveThread() {
-    if(!active)return;
+    if(!active||!canDiscard())return;
+    setReply("");setReplyUncertain(false);
     setBusy(true);
     try{
       await mailRequest("PATCH",{}, {inbox:box,thread:active.id,folder:active.folder==="archive"?"inbox":"archive"});
@@ -194,30 +216,22 @@ export default function CampInboxAdmin({initialTo="",initialContact=""}:{initial
   }
 
   return <section className="form-card" aria-label="Camp Rise Again shared inbox">
-    <h2>Camp Email Inbox</h2>
-    <p className="section-copy">Official conversations stay in their Camp mailbox, alongside existing Gmail forwarding. All signed-in Camp admins share this view. Incoming messages are untrusted: verify requests before acting on them.</p>
-    <div className="actions" style={{margin:"16px 0",gap:8,flexWrap:"wrap"}}>
-      {boxes.map(item=><button type="button" key={item.id}
-        className={"btn "+(box===item.id?"btn-primary":"btn-secondary")}
-        onClick={()=>{setBox(item.id);setCompose(false);}} disabled={busy}>{item.name}</button>)}
-    </div>
-    <p className="section-copy">Mailbox: <strong>{currentAddress}</strong></p>
     {contact&&<p className="section-copy"><strong>Contact history:</strong> {contact} · Search includes inbox, sent and archived messages for this mailbox (results can lag by about a minute).
       <button type="button" className="btn btn-secondary" style={{marginLeft:12}} onClick={()=>{setContact("");setFilter("");}}>Show All Mail</button>
     </p>}
     <div className="actions" style={{margin:"12px 0",gap:8,flexWrap:"wrap"}}>
       {!contact&&folders.map(f=><button type="button" key={f.id}
         className={"btn "+(folder===f.id?"btn-primary":"btn-secondary")}
-        onClick={()=>{setFolder(f.id);setCompose(false);}} disabled={busy}>{f.label}</button>)}
-      <button className="btn btn-secondary" type="button" onClick={()=>startCompose()}>+ Compose</button>
+        aria-pressed={folder===f.id} onClick={()=>{if(folder!==f.id&&canDiscard()){setFolder(f.id);setCompose(false);setReply("");setReplyUncertain(false);setSendUncertain(false);}}} disabled={busy}>{f.label}</button>)}
+      <button className="btn btn-secondary" type="button" disabled={busy||compose} onClick={()=>startCompose()}>+ Compose</button>
       <button className="btn btn-secondary" type="button" disabled={busy}
         onClick={()=>{setBusy(true);void loadThreads(box,folder,undefined,contact).catch(error=>setStatus(String(error)))
           .finally(()=>setBusy(false));}}>Refresh</button>
     </div>
-    {sender&&<p className="section-copy">Signed in as {sender}. Outgoing signature: <strong style={{whiteSpace:"pre-line"}}>{signature}</strong></p>}
+    {sender&&(compose||active)&&<details><summary>Outgoing signature</summary><p className="section-copy"><strong style={{whiteSpace:"pre-line"}}>{signature}</strong></p></details>}
     {status&&<p className="status" role="status" aria-live="polite">{status}</p>}
     {compose?<form className="card" onSubmit={sendNew}>
-      <h3>New official email</h3>
+      <h3 className={styles.focusTarget} tabIndex={-1} ref={detailRef}>New official email</h3>
       <p className="section-copy">From: {currentAddress}</p>
       <div className="field"><label htmlFor="camp-compose-to">To</label>
         <input id="camp-compose-to" type="email" required maxLength={254} value={recipient}
@@ -230,19 +244,19 @@ export default function CampInboxAdmin({initialTo="",initialContact=""}:{initial
           onChange={event=>{setBody(event.target.value);composeRequest.current=null;setSendUncertain(false);}}/></div>
       <p className="section-copy">Your Camp Rise Again logo, branded HTML layout and sender signature are added automatically, with a plain-text version for email clients that need it. This is a direct operational email, not a newsletter blast.</p>
       <div className="actions"><button className="btn btn-primary" disabled={busy||sendUncertain}>Review &amp; Send</button>
-        <button className="btn btn-secondary" type="button" onClick={()=>setCompose(false)}>Cancel</button></div>
+        <button className="btn btn-secondary" type="button" onClick={closeDetail}>Cancel</button></div>
     </form>:active?<div className="card">
       <div className="actions" style={{justifyContent:"space-between",marginBottom:14}}>
-        <button className="btn btn-secondary" type="button" onClick={()=>{setActive(null);setMessage(null);}}>Back to {folder}</button>
+        <button className="btn btn-secondary" type="button" disabled={busy} onClick={closeDetail}>Back to list</button>
         <button className="btn btn-secondary" type="button" disabled={busy} onClick={()=>void archiveThread()}>
           {active.folder==="archive"?"Restore to Inbox":"Archive"}
         </button>
       </div>
-      <h3>{active.subject||"(No subject)"}</h3>
+      <h3 className={styles.focusTarget} tabIndex={-1} ref={detailRef}>{active.subject||"(No subject)"}</h3>
       <p className="section-copy">Select a message to read it. HTML messages open in a protected viewer. Scripts, forms and links are disabled; external images only load if you choose to allow them.</p>
       <div style={{display:"grid",gap:8,marginBottom:20}}>
         {messages.map(m=><button type="button" className="card" key={m.id}
-          onClick={()=>void openMessage(active.id,m.id)}
+          disabled={busy} onClick={()=>{if(canDiscard()){setReply("");setReplyUncertain(false);void openMessage(active.id,m.id);}}}
           style={{textAlign:"left",cursor:"pointer",border:message?.id===m.id?"2px solid currentColor":undefined}}>
           <strong>{m.direction==="inbound"?"Received":"Sent"} · {m.from||"Sender"}</strong>
           <span style={{display:"block",fontSize:12,opacity:.7}}>{dateLabel(m.received_at)}</span>
@@ -285,7 +299,7 @@ export default function CampInboxAdmin({initialTo="",initialContact=""}:{initial
       {!replyTarget&&<p className="section-copy">Select an incoming message above to reply.</p>}
     </div>:<>
       <div className="field"><label htmlFor="camp-inbox-filter">Filter loaded conversations</label>
-        <input id="camp-inbox-filter" type="search" placeholder="Search sender or subject" value={filter}
+        <input ref={conversationListRef} id="camp-inbox-filter" type="search" placeholder="Search sender or subject" value={filter}
           onChange={e=>setFilter(e.target.value)}/></div>
       <div style={{display:"grid",gap:10,marginTop:14}}>
         {shown.map(t=><button className="card" type="button" key={t.id}

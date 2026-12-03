@@ -1,6 +1,6 @@
 "use client";
 
-import { DragEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import SiteHeader from "@/components/SiteHeader";
 import HomeAdmin from "@/components/HomeAdmin";
 import TeamAdmin from "@/components/TeamAdmin";
@@ -11,15 +11,16 @@ import AdminManagement from "@/components/AdminManagement";
 import {campAdminAllowed} from "@/lib/camp-admin-access";
 import SubmissionsAdmin from "@/components/SubmissionsAdmin";
 import CampCRMAdmin from "@/components/CampCRMAdmin";
-import CampInboxAdmin from "@/components/CampInboxAdmin";
+import CampMailWorkspace from "@/components/CampMailWorkspace";
+import { CampAdminDirectory, CampAdminHeader, CampAdminOverview, type WorkspaceSection } from "@/components/CampAdminNavigation";
+import { clearCampMailboxGuard, type CampMailboxGuard } from "@/lib/camp-admin-mailboxes";
+import workspace from "@/components/camp-admin-workspace.module.css";
 import CampAliasAdmin from "@/components/CampAliasAdmin";
 import FAQAdmin from "@/components/FAQAdmin";
 import PastCampsAdmin from "@/components/PastCampsAdmin";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { normalizedCampAdminEmail } from "@/lib/camp-admin-email-validation";
 
-
-type AdminSection = "inbox" | "crm" | "home" | "memorial" | "resources" | "staff" | "analytics" | "email" | "admins" | "submissions" | "faq" | "past-camps";
 
 type ResourceItem = {
   id: number;
@@ -40,7 +41,7 @@ export default function AdminPage() {
   const [forgotPasswordMode, setForgotPasswordMode] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [userEmail, setUserEmail] = useState("");
-  const [activeSection, setActiveSection] = useState<AdminSection>("home");
+  const [activeSection, setActiveSection] = useState<WorkspaceSection>("overview");
   const [composeTo, setComposeTo] = useState("");
   const [historyFor, setHistoryFor] = useState("");
   const [resources, setResources] = useState<ResourceItem[]>([]);
@@ -48,6 +49,19 @@ export default function AdminPage() {
   const [draggingResourceId, setDraggingResourceId] = useState<number | null>(null);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
+  const mailGuard=useRef<CampMailboxGuard>(clearCampMailboxGuard);
+  const updateMailGuard=useCallback((state:CampMailboxGuard)=>{mailGuard.current=state;},[]);
+  function canLeaveMail() {
+    if(activeSection!=="inbox")return true;
+    if(mailGuard.current.busy)return false;
+    return !mailGuard.current.dirty||window.confirm("Leave the inbox and discard this draft? If a send was not confirmed, check Sent before trying again.");
+  }
+  function navigate(section:WorkspaceSection) {
+    if(section===activeSection||!canLeaveMail())return;
+    setComposeTo("");setHistoryFor("");setStatus("");setActiveSection(section);
+    window.scrollTo({top:0});
+  }
+
 
   // Recover a session (including the result of an email-link redirect)
   // before subscribing to auth changes. Subscribing while the SDK is still
@@ -306,9 +320,11 @@ export default function AdminPage() {
   function allowDrop(e: DragEvent<HTMLDivElement>) { e.preventDefault(); }
 
   async function signOut() {
-    if (!supabase) return;
+    if (!supabase || !canLeaveMail()) return;
     await supabase.auth.signOut();
     setUserEmail("");
+    setActiveSection("overview");
+    setComposeTo("");setHistoryFor("");
     setStatus("");
   }
 
@@ -373,38 +389,21 @@ export default function AdminPage() {
     );
   }
 
-  const tabs: { id: AdminSection; label: string; description: string }[] = [
-    { id: "analytics", label: "Visitor Analytics", description: "Visitors, page views, trends, and top pages" },
-    { id: "inbox", label: "Camp Email Inbox", description: "Read incoming mail, reply and send official Camp emails" },
-    { id: "email", label: "Email Forwarding", description: "Gmail forwarding recipients and reply signatures" },
-    { id: "admins", label: "Admin Management", description: "Invite teammates, check access, and resend or remove accounts" },
-    { id: "submissions", label: "Form Submissions", description: "Review camper, volunteer and contact forms privately" },
-    { id: "crm", label: "Contacts & Announcements", description: "CRM, newsletters and opt-in subscribers" },
-    { id: "home", label: "Home Page", description: "Sections, logo, copy, and display order" },
-    { id: "memorial", label: "Michael’s Photos", description: "Upload, arrange, and caption his story photos" },
-    { id: "resources", label: "Resources Page", description: "Support links and display order" },
-    { id: "faq", label: "Frequently Asked Questions", description: "Edit, publish and arrange General, Camper, and Volunteer FAQs" },
-    { id: "past-camps", label: "Past Camps Gallery", description: "Create albums, upload photos and videos, and control public display" },
-    { id: "staff", label: "Meet the Staff", description: "Staff profiles, photos, and visibility" },
-  ];
-
   return (
-    <><SiteHeader /><main className="form-wrap" style={{ maxWidth: 980 }}>
-      <div className="eyebrow">Administration</div><h1>Camp Rise Again Admin</h1><p className="section-copy">Signed in as {userEmail}. Choose the page you want to update below.</p>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14, margin: "24px 0" }}>
-        {tabs.map((tab) => { const active = activeSection === tab.id; return <button key={tab.id} type="button" onClick={() => { setComposeTo(""); setHistoryFor(""); setActiveSection(tab.id); setStatus(""); window.requestAnimationFrame(() => document.getElementById("admin-section-content")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} className="card" style={{ textAlign: "left", cursor: "pointer", border: active ? "2px solid currentColor" : undefined, opacity: active ? 1 : .86 }}><strong style={{ display: "block", fontSize: 18, marginBottom: 6 }}>{tab.label}</strong><span style={{ fontSize: 14, opacity: .8 }}>{tab.description}</span></button>; })}
-      </div>
-      <div className="actions" style={{ marginBottom: 24 }}><a className="btn btn-primary" href="/" target="_blank" rel="noreferrer">Preview Site ↗</a><button className="btn btn-secondary" type="button" onClick={signOut}>Sign Out</button></div>
-
-      <div id="admin-section-content" style={{ scrollMarginTop: 20 }}>
+    <><CampAdminHeader section={activeSection} onNavigate={navigate} onSignOut={()=>void signOut()} />
+    <main className={workspace.workspace}>
+      {activeSection !== "overview" && activeSection !== "more" && activeSection !== "inbox" && activeSection !== "submissions" &&
+        <button className={workspace.contextBack} type="button" onClick={()=>navigate("more")}>‹ All admin tools</button>}
+      {activeSection === "overview" && <CampAdminOverview onNavigate={navigate}/>}
+      {activeSection === "more" && <CampAdminDirectory onNavigate={navigate}/>}
       {activeSection === "analytics" && <VisitorAnalyticsAdmin />}
       {activeSection === "email" && <><EmailForwardingAdmin /><CampAliasAdmin mode="settings" /></>}
-      {activeSection === "inbox" && <><CampInboxAdmin initialTo={composeTo} initialContact={historyFor} /><CampAliasAdmin mode="inbox" /></>}
+      {activeSection === "inbox" && <CampMailWorkspace initialTo={composeTo} initialContact={historyFor} onGuardChange={updateMailGuard}/>}
       {activeSection === "admins" && <AdminManagement />}
       {activeSection === "submissions" && <SubmissionsAdmin />}
       {activeSection === "crm" && <CampCRMAdmin
-        onCompose={(recipient) => { setHistoryFor(""); setComposeTo(recipient); setActiveSection("inbox"); }}
-        onHistory={(recipient) => { setComposeTo(""); setHistoryFor(recipient); setActiveSection("inbox"); }}
+        onCompose={(recipient) => { setHistoryFor(""); setComposeTo(recipient); setActiveSection("inbox"); window.scrollTo({top:0}); }}
+        onHistory={(recipient) => { setComposeTo(""); setHistoryFor(recipient); setActiveSection("inbox"); window.scrollTo({top:0}); }}
       />}
       {activeSection === "faq" && <FAQAdmin />}
       {activeSection === "past-camps" && <PastCampsAdmin />}
@@ -419,7 +418,6 @@ export default function AdminPage() {
         </div>; })}</div><button className="btn btn-secondary" type="button" onClick={addResource} style={{ width: "100%", marginTop: 8 }}>+ Add New Resource</button></section>}
 
       {activeSection === "staff" && <TeamAdmin />}
-      </div>
       {status && <div className="status" aria-live="polite" style={{ marginTop: 20 }}>{status}</div>}
     </main></>
   );
