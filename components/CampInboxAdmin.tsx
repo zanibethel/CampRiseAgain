@@ -5,7 +5,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 import type { CampMailboxGuard, CampSharedBox as Box } from "@/lib/camp-admin-mailboxes";
 import styles from "./camp-admin-workspace.module.css";
-import {CampMailAttachmentFields, describeCampMailFiles, encodeCampMailFiles} from "./CampMailAttachmentFields";
+import {CampMailAttachmentFields, describeCampMailFiles, prepareCampMailFiles} from "./CampMailAttachmentFields";
 type Folder = "inbox" | "sent" | "archive";
 type Thread = {
   id: string; subject: string; from?: string; to?: string[]; read?: boolean;
@@ -181,16 +181,20 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
       currentAddress+"\nTo: "+recipient.trim()+"\nSubject: "+subject.trim()+
       "\n\n"+cleanBody+"\n\n"+signature+describeCampMailFiles(composeFiles)+"\n\nSending cannot be undone."))return;
     setBusy(true);setStatus("");
+    let submitted=false;
     try{
-      const attachments=await encodeCampMailFiles(composeFiles);
       composeRequest.current??=crypto.randomUUID();
+      const files=await prepareCampMailFiles(composeFiles,composeRequest.current);
+      submitted=true;
       await mailRequest("POST",{}, {action:"new",inbox:box,to:recipient.trim(),
-        subject:subject.trim(),text:cleanBody,attachments,requestId:composeRequest.current});
+        subject:subject.trim(),text:cleanBody,...files.payload,requestId:composeRequest.current});
+      void files.release();
       setCompose(false);setBody("");setSubject("");setComposeFiles([]);
       composeRequest.current=null;setSendUncertain(false);
       setStatus("Email accepted by Resend. Check Sent for the conversation.");
       await loadThreads(box,folder,undefined,contact);
     }catch(error){
+      if(!submitted){composeRequest.current=null;setStatus(error instanceof Error?error.message:"Attachment upload failed.");return;}
       setSendUncertain(true);
       setStatus((error instanceof Error?error.message:"Send could not be confirmed.")+
         " Check Sent and any Resend drafts before attempting another send; the recipient may already have received it.");
@@ -204,17 +208,21 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
       "\nReplying to: "+replyRecipient+"\nSubject: Re: "+(active.subject||"Message")+
       "\n\n"+reply.trim()+"\n\n"+signature+describeCampMailFiles(replyFiles)+"\n\nSending cannot be undone."))return;
     setBusy(true);setStatus("");
+    let submitted=false;
     try{
-      const attachments=await encodeCampMailFiles(replyFiles);
       replyRequest.current??=crypto.randomUUID();
+      const files=await prepareCampMailFiles(replyFiles,replyRequest.current);
+      submitted=true;
       await mailRequest("POST",{}, {action:"reply",inbox:box,thread:active.id,
-        message:replyTarget.id,text:reply.trim(),attachments,requestId:replyRequest.current});
+        message:replyTarget.id,text:reply.trim(),...files.payload,requestId:replyRequest.current});
+      void files.release();
       setReply("");setReplyFiles([]);replyRequest.current=null;setReplyUncertain(false);
       setStatus("Reply accepted by Resend.");
       const result=await mailRequest("GET",{view:"thread",inbox:box,thread:active.id});
       setMessages(Array.isArray(result.emails)?result.emails:[]);
       await loadThreads(box,folder,undefined,contact);
     }catch(error){
+      if(!submitted){replyRequest.current=null;setStatus(error instanceof Error?error.message:"Attachment upload failed.");return;}
       setReplyUncertain(true);
       setStatus((error instanceof Error?error.message:"Reply could not be confirmed.")+
         " Check this thread before attempting another reply.");
