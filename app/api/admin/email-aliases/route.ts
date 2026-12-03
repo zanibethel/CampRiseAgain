@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 import { campBridge, CampBridgeError } from "@/lib/camp-supabase-bridge";
-import { campAdminEmailHtml } from "@/lib/camp-admin-email-html";
+import { campAdminEmailHtml, campAliasEmailContent } from "@/lib/camp-admin-email-html";
 import { currentCampLogoUrl } from "@/lib/camp-email-branding";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -49,13 +49,10 @@ export async function POST(req:Request){
     const message=await campBridge<{recipient:string;subject:string;body:string;signature:string;originalMessageId:string|null}>("admin_alias_reserve",p,t);
     const local=String(p.local_part).trim().toLowerCase();
     const address=local+"@campriseagain.org";
-    const headers=message.originalMessageId&&/^<[^<>\r\n]{2,250}>$/.test(message.originalMessageId)?
-      {"In-Reply-To":message.originalMessageId,"References":message.originalMessageId}:undefined;
     let providerId="";
     try{
       const result=await new Resend(key).emails.send({from:"Camp Rise Again <"+address+">",to:[message.recipient],replyTo:address,
-        subject:message.subject,text:message.body+"\n\n"+message.signature,
-        html:campAdminEmailHtml(message.body,message.signature,await currentCampLogoUrl()),headers},
+        subject:message.subject,...campAliasEmailContent(message.body,message.signature,message.originalMessageId,await currentCampLogoUrl())},
         {idempotencyKey:"camp-alias-send:"+local+":"+String(p.request_id)});
       providerId=result.data?.id||"";
     }finally{

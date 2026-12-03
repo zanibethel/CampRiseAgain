@@ -1,6 +1,7 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {getSupabaseBrowserClient} from "@/lib/supabase-browser";
+import {campAliasMessagePreview} from "@/lib/camp-alias-message-preview";
 import {aliasLocalPart} from "@/lib/camp-custom-alias";
 type Alias={local_part:string;label:string;enabled:boolean;access_emails:string[];forwarder_ids:string[]};
 type Person={id:string;email:string;display_name:string};
@@ -12,6 +13,20 @@ async function call(query:Record<string,string>={},data?:Record<string,unknown>)
     headers:{Authorization:"Bearer "+auth.session.access_token,...(data?{"Content-Type":"application/json"}:{})},
     ...(data?{body:JSON.stringify(data)}:{}),cache:"no-store"});
   const result=await r.json();if(!r.ok)throw new Error(result.error||"Custom mail unavailable");return result;
+}
+const messageStyle = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
+function AliasMessageBody({body,html}:{body:string;html:string}) {
+  const {text,hasHiddenHistory}=campAliasMessagePreview(body);
+  const [showOriginal,setShowOriginal]=useState(false);
+  const originalHtml=html ? (<iframe title="Email HTML preview" sandbox="" referrerPolicy="no-referrer" style={{width:"100%",minHeight:200,border:0}} srcDoc={"<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; frame-src 'none'\">"+html}/>) : null;
+  const hasText=!!text.trim();
+  return <>
+    {hasText ? <p style={messageStyle}>{text}</p> : originalHtml}
+    {hasText && (hasHiddenHistory || !!html) && <details onToggle={e=>setShowOriginal(e.currentTarget.open)}>
+      <summary>Show original</summary>
+      {showOriginal && <>{hasHiddenHistory && <p style={messageStyle}>{body}</p>}{originalHtml}</>}
+    </details>}
+  </>;
 }
 const empty:Alias={local_part:"",label:"",enabled:true,access_emails:[],forwarder_ids:[]};
 export default function CampAliasAdmin({mode}:{mode:"settings"|"inbox"}){
@@ -91,9 +106,8 @@ export default function CampAliasAdmin({mode}:{mode:"settings"|"inbox"}){
     {selected&&<><div className="actions">{["inbox","sent","archive"].map(f=><button key={f} className="btn btn-secondary" disabled={busy||f===folder} onClick={()=>{setFolder(f);setPage(0);}} type="button">{f}</button>)}</div>
       {messages.map(m=><button key={m.id} className="card" type="button" disabled={busy} onClick={()=>void open(m)} style={{display:"block",width:"100%",textAlign:"left",marginBottom:8}}><strong>{m.subject}</strong><div>{m.direction==="inbound"?m.from_email:m.to_email} · {m.state} · {new Date(m.created_at).toLocaleString()}{m.direction==="inbound"&&!m.read_at?" · Unread":""}</div></button>)}
       <div className="actions"><button type="button" disabled={busy||page===0} onClick={()=>setPage(p=>p-1)}>Previous</button><button type="button" disabled={busy||messages.length<30} onClick={()=>setPage(p=>p+1)}>Next</button></div>
-      {message&&<div className="card"><h3>{message.subject}</h3><p>From: {message.from_email} · To: {message.to_email}</p><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{message.body}</p>
+      {message&&<div className="card"><h3>{message.subject}</h3><p>From: {message.from_email} · To: {message.to_email}</p><AliasMessageBody key={message.id} body={message.body||""} html={message.html_body||""}/>
         {message.direction==="inbound"&&!message.archive_complete&&<p>Archive incomplete — attachments may still be processing.</p>}
-        {!!message.html_body&&<iframe title="Email HTML preview" sandbox="" referrerPolicy="no-referrer" style={{width:"100%",minHeight:200,border:0}} srcDoc={"<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; frame-src 'none'\">"+message.html_body}/>}
         {message.files?.map(file=><button key={file.id} type="button" disabled={!file.ready} onClick={()=>void download(file.id)}>{file.filename} · {file.ready?"Download":"Pending"}</button>)}
         {!!message.deliveries?.length&&<div><h4>Forwarding status</h4>{message.deliveries.map(d=><p key={d.forwarder_id}>{people.find(p=>p.id===d.forwarder_id)?.email||"Former recipient"}: {d.state} ({d.attempts}/3){d.state==="rejected"&&d.attempts<3&&<button type="button" disabled={busy} onClick={()=>void retryForward(d.forwarder_id)}>Retry</button>}</p>)}</div>}
         <button type="button" disabled={busy} onClick={()=>void mark(!message.archived)}>{message.archived?"Unarchive":"Archive"}</button>
