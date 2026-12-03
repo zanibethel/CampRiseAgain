@@ -5,11 +5,11 @@ import ts from "typescript";
 import * as policy from "../lib/camp-mail-attachment-policy.ts";
 import * as cfg from "../lib/camp-supabase-public.ts";
 
-function load(path,deps){
+function load(path,deps,deno){
  const src=readFileSync(new URL("../"+path,import.meta.url),"utf8");
  const code=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const mod={exports:{}};
- new Function("require","module","exports",code)(name=>{assert.ok(Object.hasOwn(deps,name),name);return deps[name];},mod,mod.exports);
+ new Function("require","module","exports","Deno",code)(name=>{assert.ok(Object.hasOwn(deps,name),name);return deps[name];},mod,mod.exports,deno);
  return mod.exports;
 }
 const errors=load("lib/camp-mail-attachment-server.ts",{"./camp-mail-attachment-policy":policy});
@@ -51,7 +51,7 @@ test("inbound API keeps its small request limit; raw large uploads must use priv
  assert.match(sql,/false,25000000/);
  assert.match(sql,/as restrictive to authenticated/);
  assert.match(sql,/storage\.foldername\(name\)\)\[1\] = \(select auth\.uid\(\)\)::text/);
- assert.match(sql,/grant execute on function public\.camp_expired_outgoing_mail_files\(\) to service_role/);
+ assert.match(sql,/grant execute on function public\.camp_expired_outgoing_mail_files\(text\) to service_role/);
 });
 
 test("25 MB is a combined decimal cap rather than a per-file limit",()=>{
@@ -59,4 +59,31 @@ test("25 MB is a combined decimal cap rather than a per-file limit",()=>{
  assert.equal(size,25_000_000);
  assert.equal(policy.campMailFileError([{name:"a.pdf",size:13_000_000},{name:"b.pdf",size:12_000_000}]),null);
  assert.match(policy.campMailFileError([{name:"a.pdf",size:13_000_000},{name:"b.pdf",size:12_000_001}]),/25 MB/);
+});
+test("cleanup rejects invalid callers and removes only validated expired keys",async()=>{
+ const key=owner+"/"+request+"/"+id+".pdf";
+ const proof="1".repeat(64);
+ let handle,deleted=[],dbCalls=0;
+ const client={
+   async rpc(name,args){
+     assert.equal(name,"camp_expired_outgoing_mail_files");dbCalls++;
+     return {data:args.cleanup_token===proof?[key,"../outside.txt",null]:null};
+   },
+   storage:{from(bucket){
+     assert.equal(bucket,"camp-mail-outgoing");
+     return {async remove(names){deleted.push(...names);return {};}};
+   }},
+ };
+ load("supabase/functions/camp-mail-staging-cleanup/index.ts",{"npm:@supabase/supabase-js@2.95.0":{createClient:()=>client}},{
+   serve(fn){handle=fn;},env:{get:()=> "fixture"},
+ });
+ const requestOf=(token)=>new Request("https://example.test/cleanup",{method:"POST",headers:token?{Authorization:"Bearer "+token}:{}});
+ assert.equal((await handle(requestOf())).status,401);
+ assert.equal(dbCalls,0);
+ assert.equal((await handle(requestOf("0".repeat(64)))).status,401);
+ assert.deepEqual(deleted,[]);
+ const ok=await handle(requestOf(proof));
+ assert.equal(ok.status,200);
+ assert.deepEqual(await ok.json(),{ok:true,expired:1});
+ assert.deepEqual(deleted,[key]);
 });
