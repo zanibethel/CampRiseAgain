@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { campMailAttachmentAccept, campMailAttachmentGuide, campMailFileError } from "@/lib/camp-mail-attachment-policy";
+import {getSupabaseBrowserClient} from "@/lib/supabase-browser";
+import { campMailAttachmentAccept, campMailAttachmentGuide, campMailLargeDeliveryWarningBytes, campMailContentType, campMailFileError, campMailOutgoingBucket, maxCampMailInlineBytes } from "@/lib/camp-mail-attachment-policy";
 
 export function CampMailAttachmentFields({id,files,onChange,disabled}:{
   id:string;files:File[];onChange:(files:File[])=>void;disabled:boolean;
@@ -19,6 +20,7 @@ export function CampMailAttachmentFields({id,files,onChange,disabled}:{
       }}/>
     <small id={id+"-help"}>{campMailAttachmentGuide}</small>
     {error&&<p role="status">{error}</p>}
+    {files.reduce((sum,file)=>sum+file.size,0)>campMailLargeDeliveryWarningBytes&&<small style={{display:"block"}}>Some recipients may reject emails this large. You can send fewer files per email if delivery fails.</small>}
     {files.length>0&&<ul>{files.map((file,index)=><li key={index+":"+file.name} style={{overflowWrap:"anywhere"}}>
       {file.name} · {Math.max(1,Math.ceil(file.size/1024))} KB{" "}
       <button type="button" disabled={disabled} aria-label={"Remove "+file.name}
@@ -26,7 +28,7 @@ export function CampMailAttachmentFields({id,files,onChange,disabled}:{
     </li>)}</ul>}
   </div>;
 }
-export async function encodeCampMailFiles(files:File[]){
+async function encodeCampMailFiles(files:File[]){
   const invalid=campMailFileError(files);
   if(invalid)throw new Error(invalid);
   return Promise.all(files.map(async file=>{
@@ -47,4 +49,29 @@ export async function encodeCampMailFiles(files:File[]){
 }
 export function describeCampMailFiles(files:File[]){
   return files.length?"\n\nAttachments: "+files.map(file=>file.name).join(", "):"";
+}
+
+/** Bigger drafts use a private Storage upload; the mail request carries opaque references. */
+export async function prepareCampMailFiles(files:File[],requestId:string){
+  const invalid=campMailFileError(files);
+  if(invalid)throw new Error(invalid);
+  if(files.reduce((size,file)=>size+file.size,0)<=maxCampMailInlineBytes)
+    return {payload:{attachments:await encodeCampMailFiles(files)},release:async()=>{}};
+  const client=getSupabaseBrowserClient();
+  const {data,error}=await client.auth.getUser();
+  if(error||!data.user?.id)throw new Error("Sign in again before uploading attachments.");
+  const bucket=client.storage.from(campMailOutgoingBucket),paths:string[]=[];
+  const release=async()=>{if(paths.length){try{await bucket.remove(paths);}catch{/* retained under the private owner prefix */}}};
+  const refs=[];
+  try{
+    for(const file of files){
+      const id=crypto.randomUUID();
+      const path=data.user.id+"/"+requestId+"/"+id+"."+file.name.split(".").at(-1)!.toLowerCase();
+      paths.push(path);
+      const result=await bucket.upload(path,file,{contentType:campMailContentType(file.name)||"application/octet-stream",upsert:false});
+      if(result.error)throw new Error("Could not upload "+file.name+". No email was sent.");
+      refs.push({id,filename:file.name,size:file.size});
+    }
+  }catch(error){await release();throw error;}
+  return {payload:{attachmentRefs:refs},release};
 }

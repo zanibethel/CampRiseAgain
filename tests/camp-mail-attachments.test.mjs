@@ -31,6 +31,7 @@ const common={
   "@/lib/camp-admin-email-html":brand,
   "@/lib/camp-email-branding":{currentCampLogoUrl:async()=>undefined},
   "@/lib/camp-mail-attachment-server":attachmentServer,
+  "@/lib/camp-mail-staged-files":{readCampMailStagedFiles:async()=>{throw new Error("Unexpected staged attachment");}},
 };
 function native({allowed=true,scopedAttachment=attachment,download="https://cdn.resend.app/test?signature=fixture",direction="inbound"}={}){
   const seen=[];

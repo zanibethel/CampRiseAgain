@@ -1,7 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 
-const SUPABASE_URL = "https://yufptpfiwdbzzrvhkvux.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_JpayDIqb8Gy-hnGSL99fdg_jmKQQNJh";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./camp-supabase-public";
 
 let client: SupabaseClient | null = null;
 

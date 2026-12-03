@@ -5,7 +5,10 @@ import { campAdminEmailHtml } from "@/lib/camp-admin-email-html";
 import { currentCampLogoUrl } from "@/lib/camp-email-branding";
 import { CampMailInputError, readCampMailJson, safeCampResendDownload, validateCampMailAttachments } from "@/lib/camp-mail-attachment-server";
 
+import { readCampMailStagedFiles } from "@/lib/camp-mail-staged-files";
+
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 type Json = Record<string, unknown>;
@@ -181,7 +184,9 @@ export async function POST(req: Request) {
     const requestId = id(input.requestId);
     if (!inbox || !text || text.length > 12000 || !requestId)
       return response({ error: "A message and request ID are required." }, 400);
-    const attachments=validateCampMailAttachments(input.attachments).map(({contentType,...attachment})=>({...attachment,content_type:contentType}));
+    if(input.attachmentRefs!==undefined&&input.attachments!==undefined)throw new CampMailInputError("Choose one attachment upload method.");
+    const readyFiles=input.attachmentRefs===undefined?validateCampMailAttachments(input.attachments):await readCampMailStagedFiles(input.attachmentRefs,requestId,accessToken(req));
+    const attachments=readyFiles.map(({contentType,...attachment})=>({...attachment,content_type:contentType}));
     const files=attachments.length?{attachments}:{};
     // A real user confirmation in the admin UI precedes every send.
     const signed = text + "\n\n" + admin.signature;

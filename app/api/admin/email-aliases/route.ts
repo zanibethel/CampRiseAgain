@@ -3,7 +3,9 @@ import { campBridge, CampBridgeError } from "@/lib/camp-supabase-bridge";
 import { campAdminEmailHtml, campAliasEmailContent } from "@/lib/camp-admin-email-html";
 import { currentCampLogoUrl } from "@/lib/camp-email-branding";
 import { CampMailInputError, readCampMailJson, validateCampMailAttachments } from "@/lib/camp-mail-attachment-server";
+import { readCampMailStagedFiles } from "@/lib/camp-mail-staged-files";
 export const runtime="nodejs";
+export const maxDuration = 60;
 export const dynamic="force-dynamic";
 type Json=Record<string,unknown>;
 function reply(value:unknown,status=200){return Response.json(value,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});}
@@ -22,7 +24,7 @@ export async function POST(req:Request){
   const t=token(req);if(!t)return reply({error:"Sign in required"},401);
   try{
     const p=await readCampMailJson(req);
-    if(p.action!=="send"&&p.attachments!==undefined)return reply({error:"Attachments are only supported when sending."},400);
+    if(p.action!=="send"&&(p.attachments!==undefined||p.attachmentRefs!==undefined))return reply({error:"Attachments are only supported when sending."},400);
     if(p.action==="save")return reply(await campBridge("admin_alias_save",p,t));
     if(p.action==="mark")return reply(await campBridge("admin_alias_mark",p,t));
     if(p.action==="download")return reply(await campBridge("admin_alias_file",p,t));
@@ -45,7 +47,8 @@ export async function POST(req:Request){
     }
     if(p.action!=="send")return reply({error:"Unknown action"},400);
     const key=process.env.CAMP_RESEND_API_KEY;if(!key)return reply({error:"Mail not configured"},503);
-    const attachments=validateCampMailAttachments(p.attachments);
+    if(p.attachmentRefs!==undefined&&p.attachments!==undefined)throw new CampMailInputError("Choose one attachment upload method.");
+    const attachments=p.attachmentRefs===undefined?validateCampMailAttachments(p.attachments):await readCampMailStagedFiles(p.attachmentRefs,p.request_id,t);
     // Upload data is for Resend only; never pass file contents to the database bridge.
     const draft={local_part:p.local_part,request_id:p.request_id,reply_to_id:p.reply_to_id,to_email:p.to_email,subject:p.subject,body:p.body};
     const message=await campBridge<{recipient:string;subject:string;body:string;signature:string;originalMessageId:string|null}>("admin_alias_reserve",draft,t);

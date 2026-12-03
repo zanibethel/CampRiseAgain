@@ -5,7 +5,7 @@ import {campAliasMessagePreview} from "@/lib/camp-alias-message-preview";
 import {aliasLocalPart} from "@/lib/camp-custom-alias";
 import type { CampMailboxGuard } from "@/lib/camp-admin-mailboxes";
 import styles from "./camp-admin-workspace.module.css";
-import {CampMailAttachmentFields, describeCampMailFiles, encodeCampMailFiles} from "./CampMailAttachmentFields";
+import {CampMailAttachmentFields, describeCampMailFiles, prepareCampMailFiles} from "./CampMailAttachmentFields";
 export type CampAlias={local_part:string;label:string;enabled:boolean;access_emails:string[];forwarder_ids:string[]};
 type Person={id:string;email:string;display_name:string};
 type Message={id:string;direction:string;from_email:string;to_email:string;subject:string;body?:string;state:string;read_at:string|null;archived:boolean;created_at:string;attachment_names:string[];archive_complete?:boolean;html_body?:string;files?:{id:string;filename:string;byte_size:number;ready:boolean}[];deliveries?:{forwarder_id:string;state:string;attempts:number}[]};
@@ -95,10 +95,13 @@ export default function CampAliasAdmin({mode,mailbox,onGuardChange}:{mode:"setti
     if(!selected||!body.trim()||(!replyId&&(!to.trim()||!subject.trim()))||uncertain)return;
     if(!window.confirm("Send this official Camp Rise Again email?\n\nFrom: "+selected+"@campriseagain.org\nTo: "+to+"\nSubject: "+subject+describeCampMailFiles(files)+"\n\nSending cannot be undone."))return;
     setBusy(true);setStatus("");request.current ||= crypto.randomUUID();
-    try{const attachments=await encodeCampMailFiles(files);
-      await campAliasRequest({}, {action:"send",local_part:selected,request_id:request.current,reply_to_id:replyId||null,to_email:to,subject,body,attachments});
+    let submitted=false;
+    try{const staged=await prepareCampMailFiles(files,request.current);
+      submitted=true;
+      await campAliasRequest({}, {action:"send",local_part:selected,request_id:request.current,reply_to_id:replyId||null,to_email:to,subject,body,...staged.payload});
+      void staged.release();
       request.current="";setBody("");setTo("");setSubject("");setReplyId("");setFiles([]);setComposing(false);setStatus("Message sent. Check Sent for a copy.");}
-    catch(e){setUncertain(true);setStatus(errorText(e)+" Check Sent before composing again.");}finally{setBusy(false);}
+    catch(e){if(!submitted){request.current="";setStatus(errorText(e));return;}setUncertain(true);setStatus(errorText(e)+" Check Sent before composing again.");}finally{setBusy(false);}
   }
   async function download(fileId:string){
     if(!message)return;

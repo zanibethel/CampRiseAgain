@@ -1,4 +1,4 @@
-import { campMailContentType, campMailFileError, maxCampMailAttachments } from "./camp-mail-attachment-policy";
+import { campMailContentType, campMailFileError, maxCampMailAttachments, maxCampMailInlineBytes } from "./camp-mail-attachment-policy";
 
 export const maxCampMailRequestBytes = 4_300_000;
 export class CampMailInputError extends Error {
@@ -46,6 +46,8 @@ export function validateCampMailAttachments(input:unknown) {
   });
   const invalid=campMailFileError(attachments.map(file=>({name:file.filename,size:file.size})));
   if(invalid)throw new CampMailInputError(invalid);
+  if(attachments.reduce((sum,file)=>sum+file.size,0)>maxCampMailInlineBytes)
+    throw new CampMailInputError("Large files must be uploaded first.");
   return attachments.map(({filename,content,contentType})=>({filename,content,contentType}));
 }
 export function safeCampResendDownload(value:unknown):string|null {
