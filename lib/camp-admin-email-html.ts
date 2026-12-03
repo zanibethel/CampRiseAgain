@@ -52,3 +52,15 @@ Sent through the official Camp Rise Again team inbox.<br>
 </table></td></tr></table>
 </body></html>`;
 }
+
+/** Compose only the new draft. Keep threading metadata out of the body. */
+export function campAliasEmailContent(message: string, signature: string, replyMessageId: string | null, logoUrl?: string) {
+  const headers = replyMessageId && /^<[^<>\r\n]{2,250}>$/.test(replyMessageId)
+    ? { "In-Reply-To": replyMessageId, References: replyMessageId }
+    : undefined;
+  return {
+    text: message + "\n\n" + signature,
+    html: campAdminEmailHtml(message, signature, logoUrl),
+    headers,
+  };
+}
