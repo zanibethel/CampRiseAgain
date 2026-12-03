@@ -5,6 +5,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 import type { CampMailboxGuard, CampSharedBox as Box } from "@/lib/camp-admin-mailboxes";
 import styles from "./camp-admin-workspace.module.css";
+import {CampMailAttachmentFields, describeCampMailFiles, encodeCampMailFiles} from "./CampMailAttachmentFields";
 type Folder = "inbox" | "sent" | "archive";
 type Thread = {
   id: string; subject: string; from?: string; to?: string[]; read?: boolean;
@@ -12,7 +13,7 @@ type Thread = {
 };
 type Mail = {
   id: string; from: string; to?: string[]; reply_to?: string[] | string; subject?: string; direction: string;
-  received_at?: string; text?: string; html?: string; attachments?: {filename?: string;size?: number}[];
+  received_at?: string; text?: string; html?: string; attachments?: {id?:string;filename?: string;size?: number}[];
 };
 const folders: {id:Folder;label:string}[] = [
   {id:"inbox",label:"Inbox"}, {id:"sent",label:"Sent"}, {id:"archive",label:"Archived"},
@@ -54,6 +55,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
   const [subject,setSubject]=useState("");
   const [body,setBody]=useState("");
   const [reply,setReply]=useState("");
+  const [composeFiles,setComposeFiles]=useState<File[]>([]),[replyFiles,setReplyFiles]=useState<File[]>([]);
   const composeRequest=useRef<string|null>(null);
   const replyRequest=useRef<string|null>(null);
   const [sendUncertain,setSendUncertain]=useState(false);
@@ -65,7 +67,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
   const detailRef=useRef<HTMLHeadingElement>(null);
   const conversationListRef=useRef<HTMLInputElement>(null);
   const restoreListFocus=useRef(false);
-  const dirty=Boolean((compose&&(subject.trim()||body.trim()||recipient.trim()!==initialTo.trim()))||reply.trim()||sendUncertain||replyUncertain);
+  const dirty=Boolean((compose&&(subject.trim()||body.trim()||recipient.trim()!==initialTo.trim()||composeFiles.length))||reply.trim()||replyFiles.length||sendUncertain||replyUncertain);
   useEffect(()=>{onGuardChange({busy,dirty});},[busy,dirty,onGuardChange]);
   const activeId=active?.id;
   useEffect(()=>{
@@ -82,8 +84,8 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
   }
   function closeDetail() {
     if(!canDiscard())return;
-    setReply("");setReplyUncertain(false);setSendUncertain(false);
-    restoreListFocus.current=true;setActive(null);setMessage(null);setCompose(false);
+    setReply("");setReplyFiles([]);setReplyUncertain(false);setSendUncertain(false);
+    setComposeFiles([]);restoreListFocus.current=true;setActive(null);setMessage(null);setCompose(false);
   }
 
   const loadThreads=useCallback(async(nextBox:Box,nextFolder:Folder,cursor?:string,contactEmail="")=>{
@@ -125,7 +127,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
   },[message?.html,loadRemoteImages]);
 
   async function openThread(t:Thread) {
-    setActive(t);setCompose(false);setMessage(null);setMessages([]);setReply("");
+    setActive(t);setCompose(false);setMessage(null);setMessages([]);setReply("");setReplyFiles([]);
     replyRequest.current=null;setReplyUncertain(false);
     setBusy(true);setStatus("");
     try{
@@ -149,11 +151,26 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
       setLoadRemoteImages(false);
     }catch(error){setStatus(error instanceof Error?error.message:"Could not read message.");}
   }
+  async function downloadAttachment(attachment:string,filename:string) {
+    if(!active||!message)return;
+    setBusy(true);setStatus("");
+    try{
+      const result=await mailRequest("GET",{view:"attachment",inbox:box,thread:active.id,message:message.id,attachment});
+      if(typeof result.url!=="string")throw new Error("Attachment unavailable.");
+      const link=document.createElement("a");
+      link.href=result.url;
+      link.download=filename;
+      link.rel="noreferrer";
+      link.referrerPolicy="no-referrer";
+      link.click();
+    }catch(error){setStatus((error instanceof Error?error.message:"Download failed.")+" You can also download from the original Resend inbox.");}
+    finally{setBusy(false);}
+  }
   function startCompose(to="") {
     if(!canDiscard())return;
-    setReply("");setReplyUncertain(false);
+    setReply("");setReplyFiles([]);setReplyUncertain(false);
     setCompose(true);setActive(null);setMessage(null);setRecipient(to);
-    setSubject("");setBody("");setStatus("");
+    setSubject("");setBody("");setComposeFiles([]);setStatus("");
     composeRequest.current=null;setSendUncertain(false);
   }
   async function sendNew(event:FormEvent<HTMLFormElement>) {
@@ -162,13 +179,14 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
     if(!cleanBody || !recipient.trim() || !subject.trim() || sendUncertain)return;
     if(!window.confirm("Send this official Camp Rise Again email?\n\nFrom: "+
       currentAddress+"\nTo: "+recipient.trim()+"\nSubject: "+subject.trim()+
-      "\n\n"+cleanBody+"\n\n"+signature+"\n\nSending cannot be undone."))return;
+      "\n\n"+cleanBody+"\n\n"+signature+describeCampMailFiles(composeFiles)+"\n\nSending cannot be undone."))return;
     setBusy(true);setStatus("");
     try{
+      const attachments=await encodeCampMailFiles(composeFiles);
       composeRequest.current??=crypto.randomUUID();
       await mailRequest("POST",{}, {action:"new",inbox:box,to:recipient.trim(),
-        subject:subject.trim(),text:cleanBody,requestId:composeRequest.current});
-      setCompose(false);setBody("");setSubject("");
+        subject:subject.trim(),text:cleanBody,attachments,requestId:composeRequest.current});
+      setCompose(false);setBody("");setSubject("");setComposeFiles([]);
       composeRequest.current=null;setSendUncertain(false);
       setStatus("Email accepted by Resend. Check Sent for the conversation.");
       await loadThreads(box,folder,undefined,contact);
@@ -184,13 +202,14 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
     if(!active || !replyTarget || !reply.trim() || replyUncertain)return;
     if(!window.confirm("Send this reply?\n\nFrom: "+currentAddress+
       "\nReplying to: "+replyRecipient+"\nSubject: Re: "+(active.subject||"Message")+
-      "\n\n"+reply.trim()+"\n\n"+signature+"\n\nSending cannot be undone."))return;
+      "\n\n"+reply.trim()+"\n\n"+signature+describeCampMailFiles(replyFiles)+"\n\nSending cannot be undone."))return;
     setBusy(true);setStatus("");
     try{
+      const attachments=await encodeCampMailFiles(replyFiles);
       replyRequest.current??=crypto.randomUUID();
       await mailRequest("POST",{}, {action:"reply",inbox:box,thread:active.id,
-        message:replyTarget.id,text:reply.trim(),requestId:replyRequest.current});
-      setReply("");replyRequest.current=null;setReplyUncertain(false);
+        message:replyTarget.id,text:reply.trim(),attachments,requestId:replyRequest.current});
+      setReply("");setReplyFiles([]);replyRequest.current=null;setReplyUncertain(false);
       setStatus("Reply accepted by Resend.");
       const result=await mailRequest("GET",{view:"thread",inbox:box,thread:active.id});
       setMessages(Array.isArray(result.emails)?result.emails:[]);
@@ -204,7 +223,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
   }
   async function archiveThread() {
     if(!active||!canDiscard())return;
-    setReply("");setReplyUncertain(false);
+    setReply("");setReplyFiles([]);setReplyUncertain(false);
     setBusy(true);
     try{
       await mailRequest("PATCH",{}, {inbox:box,thread:active.id,folder:active.folder==="archive"?"inbox":"archive"});
@@ -222,7 +241,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
     <div className="actions" style={{margin:"12px 0",gap:8,flexWrap:"wrap"}}>
       {!contact&&folders.map(f=><button type="button" key={f.id}
         className={"btn "+(folder===f.id?"btn-primary":"btn-secondary")}
-        aria-pressed={folder===f.id} onClick={()=>{if(folder!==f.id&&canDiscard()){setFolder(f.id);setCompose(false);setReply("");setReplyUncertain(false);setSendUncertain(false);}}} disabled={busy}>{f.label}</button>)}
+        aria-pressed={folder===f.id} onClick={()=>{if(folder!==f.id&&canDiscard()){setFolder(f.id);setCompose(false);setComposeFiles([]);setReply("");setReplyFiles([]);setReplyUncertain(false);setSendUncertain(false);}}} disabled={busy}>{f.label}</button>)}
       <button className="btn btn-secondary" type="button" disabled={busy||compose} onClick={()=>startCompose()}>+ Compose</button>
       <button className="btn btn-secondary" type="button" disabled={busy}
         onClick={()=>{setBusy(true);void loadThreads(box,folder,undefined,contact).catch(error=>setStatus(String(error)))
@@ -242,6 +261,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
       <div className="field"><label htmlFor="camp-compose-body">Message</label>
         <textarea id="camp-compose-body" required rows={9} maxLength={12000} value={body}
           onChange={event=>{setBody(event.target.value);composeRequest.current=null;setSendUncertain(false);}}/></div>
+      <CampMailAttachmentFields id="camp-compose-files" files={composeFiles} onChange={files=>{setComposeFiles(files);composeRequest.current=null;}} disabled={busy||sendUncertain}/>
       <p className="section-copy">Your Camp Rise Again logo, branded HTML layout and sender signature are added automatically, with a plain-text version for email clients that need it. This is a direct operational email, not a newsletter blast.</p>
       <div className="actions"><button className="btn btn-primary" disabled={busy||sendUncertain}>Review &amp; Send</button>
         <button className="btn btn-secondary" type="button" onClick={closeDetail}>Cancel</button></div>
@@ -256,7 +276,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
       <p className="section-copy">Select a message to read it. HTML messages open in a protected viewer. Scripts, forms and links are disabled; external images only load if you choose to allow them.</p>
       <div style={{display:"grid",gap:8,marginBottom:20}}>
         {messages.map(m=><button type="button" className="card" key={m.id}
-          disabled={busy} onClick={()=>{if(canDiscard()){setReply("");setReplyUncertain(false);void openMessage(active.id,m.id);}}}
+          disabled={busy} onClick={()=>{if(canDiscard()){setReply("");setReplyFiles([]);setReplyUncertain(false);void openMessage(active.id,m.id);}}}
           style={{textAlign:"left",cursor:"pointer",border:message?.id===m.id?"2px solid currentColor":undefined}}>
           <strong>{m.direction==="inbound"?"Received":"Sent"} · {m.from||"Sender"}</strong>
           <span style={{display:"block",fontSize:12,opacity:.7}}>{dateLabel(m.received_at)}</span>
@@ -283,16 +303,20 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
           <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",marginTop:16}}>
             {message.text||"(No plain-text version supplied by the sender.)"}
           </div>}
-        {Boolean(message.attachments?.length)&&<p className="section-copy" style={{marginTop:12}}>
-          Attachments: {message.attachments?.map(a=>a.filename||"Attachment").join(", ")}
-          {" "}— downloads are available from the original Resend inbox.
-        </p>}
+        {!!message.attachments?.length&&<div style={{marginTop:12}}><h4>Attachments</h4>
+          <ul>{message.attachments.map((file,index)=><li key={file.id||index} style={{overflowWrap:"anywhere"}}>
+            {file.id?<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void downloadAttachment(file.id!,file.filename||"Attachment")}>
+              Download {file.filename||"attachment"}
+            </button>:<span>{file.filename||"Attachment"} (download in Resend)</span>}
+          </li>)}</ul>
+        </div>}
       </div>}
       {replyTarget&&<form onSubmit={sendReply}>
         <h3>Reply to {replyRecipient}</h3>
         <div className="field"><label htmlFor="camp-reply-body">Reply</label>
           <textarea id="camp-reply-body" required rows={6} maxLength={12000} value={reply}
             onChange={event=>{setReply(event.target.value);replyRequest.current=null;setReplyUncertain(false);}}/></div>
+        <CampMailAttachmentFields id="camp-reply-files" files={replyFiles} onChange={files=>{setReplyFiles(files);replyRequest.current=null;}} disabled={busy||replyUncertain}/>
         <p className="section-copy">Replies include the current Camp Rise Again logo, branded HTML and a plain-text alternative.</p>
         <button className="btn btn-primary" disabled={busy||replyUncertain}>Review &amp; Send Reply</button>
       </form>}

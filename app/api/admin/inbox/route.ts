@@ -3,6 +3,7 @@ import { campBridge, CampBridgeError } from "@/lib/camp-supabase-bridge";
 import { CAMP_INBOXES, parseAddress, safeSubject } from "@/lib/camp-email-helpers";
 import { campAdminEmailHtml } from "@/lib/camp-admin-email-html";
 import { currentCampLogoUrl } from "@/lib/camp-email-branding";
+import { CampMailInputError, readCampMailJson, safeCampResendDownload, validateCampMailAttachments } from "@/lib/camp-mail-attachment-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -86,11 +87,12 @@ function pathFor(inbox: string, thread?: string, message?: string) {
     + (message ? "/emails/" + message : "");
 }
 function errorResponse(error: unknown) {
-  if (error instanceof CampBridgeError) return response({ error: error.message }, error.status);
+  if (error instanceof CampBridgeError || error instanceof CampMailInputError) return response({ error: error.message }, error.status);
   console.error("[camp-admin-inbox] internal error", error instanceof Error ? error.name : "unknown");
   return response({ error: "Camp email is temporarily unavailable." }, 503);
 }
 
+// Only mail scoped to the selected Camp inbox may mint a private download.
 export async function GET(req: Request) {
   try {
     const admin = await authorize(req);
@@ -121,6 +123,21 @@ export async function GET(req: Request) {
       ]);
       return response({ thread: summary, emails: Array.isArray(messages.data) ? messages.data : [] });
     }
+    if (view === "attachment") {
+      const message = id(url.searchParams.get("message"));
+      const attachment = id(url.searchParams.get("attachment"));
+      if (!message || !attachment) return response({error:"Choose a valid attachment."},400);
+      const scoped = await resend(pathFor(inbox, thread, message));
+      const files = Array.isArray(scoped.attachments) ? scoped.attachments : [];
+      if (id(scoped.id) !== message || !files.some(file=>file && id(file.id)===attachment))
+        return response({error:"This attachment isn’t on the selected message."},404);
+      const path = scoped.direction === "inbound" ? "/emails/receiving/" : scoped.direction === "outbound" ? "/emails/" : "";
+      if (!path) return response({error:"The original email is unavailable."},404);
+      const result = await resend(path + message + "/attachments/" + attachment);
+      const downloadUrl = id(result.id)===attachment ? safeCampResendDownload(result.download_url) : null;
+      if (!downloadUrl) return response({error:"The attachment is unavailable for download."},502);
+      return response({url:downloadUrl});
+    }
     if (view === "message") {
       const message = id(url.searchParams.get("message"));
       if (!message) return response({ error: "Choose a valid message." }, 400);
@@ -132,7 +149,7 @@ export async function GET(req: Request) {
         html: typeof m.html === "string" ? m.html.slice(0, 100000) : "",
         attachments: Array.isArray(m.attachments) ? m.attachments.map((a: unknown) => {
           const value = a && typeof a === "object" ? a as Json : {};
-          return { filename: value.filename, size: value.size };
+          return { id: id(value.id) || undefined, filename: value.filename, size: value.size };
         }) : [],
       });
     }
@@ -158,18 +175,14 @@ export async function PATCH(req: Request) {
 export async function POST(req: Request) {
   try {
     const admin = await authorize(req);
-    if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
-      return response({ error: "JSON required." }, 415);
-    const raw = await req.text();
-    if (raw.length > 25000) return response({ error: "Message too long." }, 413);
-    const input = JSON.parse(raw) as Json;
-    if (!input || typeof input !== "object" || Array.isArray(input))
-      return response({ error: "Invalid message." }, 400);
+    const input = await readCampMailJson(req);
     const inbox = inboxId(input.inbox);
     const text = bodyText(input.text);
     const requestId = id(input.requestId);
     if (!inbox || !text || text.length > 12000 || !requestId)
       return response({ error: "A message and request ID are required." }, 400);
+    const attachments=validateCampMailAttachments(input.attachments).map(({contentType,...attachment})=>({...attachment,content_type:contentType}));
+    const files=attachments.length?{attachments}:{};
     // A real user confirmation in the admin UI precedes every send.
     const signed = text + "\n\n" + admin.signature;
     const html = campAdminEmailHtml(text, admin.signature, await currentCampLogoUrl());
@@ -182,7 +195,7 @@ export async function POST(req: Request) {
       if (original.direction !== "inbound" || !parseAddress(original.from))
         return response({ error: "Reply to an incoming message, not an outgoing message." }, 400);
       return response(await resend(pathFor(inbox, thread, message) + "/reply", "POST",
-        { text: signed, html, reply_all: false }, "camp-admin-reply:" + requestId));
+        { text: signed, html, ...files, reply_all: false }, "camp-admin-reply:" + requestId));
     }
     if (action === "new") {
       const recipient = parseAddress(input.to);
@@ -192,7 +205,7 @@ export async function POST(req: Request) {
       // Create an inbox draft first, then send: this keeps the outgoing email in Resend's
       // Sent folder so later responses appear in the same thread.
       const created = await resend(pathFor(inbox) + "/drafts", "POST",
-        { to: [recipient], subject: safeSubject(subject), text: signed, html }, "camp-admin-draft:" + requestId);
+        { to: [recipient], subject: safeSubject(subject), text: signed, html, ...files }, "camp-admin-draft:" + requestId);
       const draft = id(created.id);
       if (!draft) throw new Error("Provider did not return a draft identifier");
       try {
