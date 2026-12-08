@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 import type { CampMailboxGuard, CampSharedBox as Box } from "@/lib/camp-admin-mailboxes";
+import CampEmailLinks from "./CampEmailLinks";
 import styles from "./camp-admin-workspace.module.css";
 import {CampMailAttachmentFields, describeCampMailFiles, prepareCampMailFiles} from "./CampMailAttachmentFields";
 type Folder = "inbox" | "sent" | "archive";
@@ -281,7 +282,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
         </button>
       </div>
       <h3 className={styles.focusTarget} tabIndex={-1} ref={detailRef}>{active.subject||"(No subject)"}</h3>
-      <p className="section-copy">Select a message to read it. HTML messages open in a protected viewer. Scripts, forms and links are disabled; external images only load if you choose to allow them.</p>
+      <p className="section-copy">Select a message to read it. HTML messages open in a protected viewer. Scripts, forms and links are disabled inside the viewer. Use the separate link list to open a destination in your browser.</p>
       <div style={{display:"grid",gap:8,marginBottom:20}}>
         {messages.map(m=><button type="button" className="card" key={m.id}
           disabled={busy} onClick={()=>{if(canDiscard()){setReply("");setReplyFiles([]);setReplyUncertain(false);void openMessage(active.id,m.id);}}}
@@ -311,6 +312,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
           <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",marginTop:16}}>
             {message.text||"(No plain-text version supplied by the sender.)"}
           </div>}
+        <CampEmailLinks key={message.id} html={message.html||""}/>
         {!!message.attachments?.length&&<div style={{marginTop:12}}><h4>Attachments</h4>
           <ul>{message.attachments.map((file,index)=><li key={file.id||index} style={{overflowWrap:"anywhere"}}>
             {file.id?<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void downloadAttachment(file.id!,file.filename||"Attachment")}>
