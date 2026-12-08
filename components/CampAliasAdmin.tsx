@@ -4,6 +4,7 @@ import {getSupabaseBrowserClient} from "@/lib/supabase-browser";
 import {campAliasMessagePreview} from "@/lib/camp-alias-message-preview";
 import {aliasLocalPart} from "@/lib/camp-custom-alias";
 import type { CampMailboxGuard } from "@/lib/camp-admin-mailboxes";
+import CampEmailLinks from "./CampEmailLinks";
 import styles from "./camp-admin-workspace.module.css";
 import {CampMailAttachmentFields, describeCampMailFiles, prepareCampMailFiles} from "./CampMailAttachmentFields";
 export type CampAlias={local_part:string;label:string;enabled:boolean;access_emails:string[];forwarder_ids:string[]};
@@ -150,6 +151,7 @@ export default function CampAliasAdmin({mode,mailbox,onGuardChange}:{mode:"setti
           <h3 tabIndex={-1} className={styles.focusTarget} ref={details}>{message.subject||"(No subject)"}</h3>
           <p>From: {message.from_email} · To: {message.to_email}</p>
           <AliasMessageBody key={message.id} body={message.body||""} html={message.html_body||""}/>
+          <CampEmailLinks key={"links-"+message.id} html={message.html_body||""}/>
           {message.direction==="inbound"&&!message.archive_complete&&<p>Archive incomplete. Attachments may still be processing.</p>}
           {message.files?.map(file=><button key={file.id} type="button" disabled={!file.ready} onClick={()=>void download(file.id)}>{file.filename} · {file.ready?"Download":"Pending"}</button>)}
           {!!message.deliveries?.length&&<details><summary>Forwarding status</summary>{message.deliveries.map(d=><p key={d.forwarder_id}>{people.find(p=>p.id===d.forwarder_id)?.email||"Former recipient"}: {d.state} ({d.attempts}/3){d.state==="rejected"&&d.attempts<3&&<button type="button" disabled={busy} onClick={()=>void retryForward(d.forwarder_id)}>Retry</button>}</p>)}</details>}
