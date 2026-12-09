@@ -4,6 +4,7 @@ import {getSupabaseBrowserClient} from "@/lib/supabase-browser";
 import {campAliasMessagePreview} from "@/lib/camp-alias-message-preview";
 import {aliasLocalPart} from "@/lib/camp-custom-alias";
 import type { CampMailboxGuard } from "@/lib/camp-admin-mailboxes";
+import CampEmailHtmlView from "./CampEmailHtmlView";
 import CampEmailLinks from "./CampEmailLinks";
 import styles from "./camp-admin-workspace.module.css";
 import {CampMailAttachmentFields, describeCampMailFiles, prepareCampMailFiles} from "./CampMailAttachmentFields";
@@ -22,13 +23,13 @@ const messageStyle = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as con
 function AliasMessageBody({body,html}:{body:string;html:string}) {
   const {text,hasHiddenHistory}=campAliasMessagePreview(body);
   const [showOriginal,setShowOriginal]=useState(false);
-  const originalHtml=html ? (<iframe title="Email HTML preview" sandbox="" referrerPolicy="no-referrer" style={{width:"100%",minHeight:200,border:0}} srcDoc={"<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; frame-src 'none'\">"+html}/>) : null;
   const hasText=!!text.trim();
   return <>
-    {hasText ? <p style={messageStyle}>{text}</p> : originalHtml}
+    {html ? <CampEmailHtmlView html={html}/> :
+      <p style={messageStyle}>{hasText?text:"(No message body supplied.)"}</p>}
     {hasText && (hasHiddenHistory || !!html) && <details onToggle={e=>setShowOriginal(e.currentTarget.open)}>
-      <summary>Show original</summary>
-      {showOriginal && <>{hasHiddenHistory && <p style={messageStyle}>{body}</p>}{originalHtml}</>}
+      <summary>{html?"View plain text":"Show original"}</summary>
+      {showOriginal && <p style={messageStyle}>{body}</p>}
     </details>}
   </>;
 }

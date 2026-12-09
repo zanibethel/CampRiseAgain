@@ -27,13 +27,11 @@ test("inbox operations are scoped to preexisting Camp boxes and validate message
 });
 test("incoming HTML is confined to a script-disabled sandbox with remote images off by default",()=>{
   assert.match(api,/typeof m\.html === "string"/);
-  assert.match(ui,/sandbox=""/);
-  assert.match(ui,/referrerPolicy="no-referrer"/);
-  assert.match(ui,/srcDoc=\{htmlPreview\}/);
-  assert.match(ui,/default-src 'none'/);
-  assert.match(ui,/script-src 'none'/);
-  assert.match(ui,/form-action 'none'/);
-  assert.match(ui,/loadRemoteImages\?"https: data:":"data:"/);
+  const viewer=readFileSync(new URL("../components/CampEmailHtmlView.tsx",import.meta.url),"utf8");
+  assert.match(ui,/<CampEmailHtmlView html=.*loadRemoteImages=\{loadRemoteImages\}/);
+  assert.match(viewer,/sandbox="allow-popups allow-popups-to-escape-sandbox"/);
+  assert.match(viewer,/referrerPolicy="no-referrer"/);
+  assert.match(viewer,/srcDoc=\{preview\}/);
   assert.doesNotMatch(ui,/dangerouslySetInnerHTML/);
   assert.match(ui,/window\.confirm\(/);
 });

@@ -17,5 +17,5 @@ test("archive attachments before forwarding and show pending archive",()=>{
  assert.match(hook,/total!==attachment.size/);
  assert.match(hook,/download.hostname!=="cdn.resend.app"/);
  const ui=source("components/CampAliasAdmin.tsx");
- assert.match(ui,/sandbox=""/);assert.match(ui,/Archive incomplete/);assert.match(ui,/Forwarding status/);
+ assert.match(ui,/<CampEmailHtmlView html=\{html\}/);assert.match(ui,/Archive incomplete/);assert.match(ui,/Forwarding status/);
 });
