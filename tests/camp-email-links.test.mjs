@@ -48,4 +48,6 @@ test("both mailboxes keep the sandbox and mount explicit browser links separatel
   const links=readFileSync(new URL("../components/CampEmailLinks.tsx",import.meta.url),"utf8");
   assert.match(links,/target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"/);
   assert.doesNotMatch(links,/dangerouslySetInnerHTML|window\.open/);
+  assert.match(links, /textDecoration:"underline"/);
+  assert.doesNotMatch(links, /btn-secondary/);
 });
