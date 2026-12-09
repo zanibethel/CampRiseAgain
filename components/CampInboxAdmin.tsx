@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 import type { CampMailboxGuard, CampSharedBox as Box } from "@/lib/camp-admin-mailboxes";
+import CampEmailHtmlView from "./CampEmailHtmlView";
 import CampEmailLinks from "./CampEmailLinks";
 import styles from "./camp-admin-workspace.module.css";
 import {CampMailAttachmentFields, describeCampMailFiles, prepareCampMailFiles} from "./CampMailAttachmentFields";
@@ -115,18 +116,6 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
     ? (Array.isArray(replyTarget.reply_to) ? replyTarget.reply_to.join(", ") : replyTarget.reply_to)||replyTarget.from
     : "";
   const currentAddress=box+"@campriseagain.org";
-  // Keep received HTML in an opaque sandboxed document, not in the admin DOM.
-  // Remote images are disabled by default because opening them tracks the reader.
-  const htmlPreview=useMemo(()=>{
-    if(!message?.html)return "";
-    const csp="default-src 'none'; script-src 'none'; object-src 'none'; "+
-      "style-src 'unsafe-inline'; img-src "+(loadRemoteImages?"https: data:":"data:")+"; "+
-      "font-src 'none'; media-src 'none'; frame-src 'none'; connect-src 'none'; "+
-      "form-action 'none'; base-uri 'none';";
-    return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+
-      csp+'"><body style="margin:12px;font-family:Arial,Helvetica,sans-serif;">'+message.html+"</body>";
-  },[message?.html,loadRemoteImages]);
-
   async function openThread(t:Thread) {
     setActive(t);setCompose(false);setMessage(null);setMessages([]);setReply("");setReplyFiles([]);
     replyRequest.current=null;setReplyUncertain(false);
@@ -282,7 +271,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
         </button>
       </div>
       <h3 className={styles.focusTarget} tabIndex={-1} ref={detailRef}>{active.subject||"(No subject)"}</h3>
-      <p className="section-copy">Select a message to read it. HTML messages open in a protected viewer. Scripts, forms and links are disabled inside the viewer. Use the separate link list to open a destination in your browser.</p>
+      <p className="section-copy">Select a message to read it. Links open in a new tab. Remote images are off unless you choose to load them.</p>
       <div style={{display:"grid",gap:8,marginBottom:20}}>
         {messages.map(m=><button type="button" className="card" key={m.id}
           disabled={busy} onClick={()=>{if(canDiscard()){setReply("");setReplyFiles([]);setReplyUncertain(false);void openMessage(active.id,m.id);}}}
@@ -306,9 +295,7 @@ export default function CampInboxAdmin({box,initialTo="",initialContact="",onGua
           </button>}
         </div>}
         {showHtml&&Boolean(message.html)?
-          <iframe title="Protected email HTML preview" sandbox="" referrerPolicy="no-referrer"
-            srcDoc={htmlPreview} style={{display:"block",width:"100%",height:520,
-              marginTop:16,border:"1px solid #dae4dc",borderRadius:10,background:"#fff"}}/>:
+          <CampEmailHtmlView html={message.html||""} loadRemoteImages={loadRemoteImages}/>:
           <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",marginTop:16}}>
             {message.text||"(No plain-text version supplied by the sender.)"}
           </div>}
