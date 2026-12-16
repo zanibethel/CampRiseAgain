@@ -3,7 +3,7 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import type { CampAlbum, CampMedia } from "@/lib/camp-gallery";
-import { validGalleryUpload, canPublishGalleryMedia } from "@/lib/camp-gallery-rules";
+import { validGalleryUpload, canPublishGalleryMedia, galleryPhotoBatch } from "@/lib/camp-gallery-rules";
 
 type AdminAlbum=CampAlbum & { is_published:boolean; updated_at:string };
 type AdminMedia=CampMedia & {
@@ -84,6 +84,9 @@ export default function PastCampsAdmin() {
   const [busy,setBusy]=useState(false);
   const [uploadQueue,setUploadQueue]=useState<UploadQueueItem[]>([]);
   const [status,setStatus]=useState("");
+  const [reviewIds,setReviewIds]=useState<string[]>([]);
+  const [reviewConsent,setReviewConsent]=useState(false);
+  const [reviewErrors,setReviewErrors]=useState<Record<string,string>>({});
 
   const api=useCallback(async(action?:string,params:Record<string,unknown>={})=>{
     if(!supabase)throw new Error("Please sign in again.");
@@ -107,6 +110,9 @@ export default function PastCampsAdmin() {
       const nextAlbums=(result.albums||[]) as AdminAlbum[];
       const nextMedia=(result.media||[]) as AdminMedia[];
       setAlbums(nextAlbums);setMedia(nextMedia);
+      setReviewIds(ids=>ids.filter(id=>nextMedia.some(item=>item.id===id&&
+        item.media_type==="photo"&&item.upload_complete&&!item.is_published&&item.media_url)));
+      setReviewConsent(false);setReviewErrors({});
       setAlbumEdits(Object.fromEntries(nextAlbums.map(a=>[a.id,albumDraft(a)])));
       setMediaEdits(Object.fromEntries(nextMedia.map(m=>[m.id,mediaDraft(m)])));
       setSelectedId(prev=>prev && nextAlbums.some(x=>x.id===prev)?prev:nextAlbums[0]?.id||null);
@@ -139,6 +145,7 @@ export default function PastCampsAdmin() {
       setNewAlbum({title:"",camp_date:"",location:"",description:""});
       await refresh();
       setSelectedId(response.album.id);
+      selectForReview([]);
       setStatus("Album created as a private draft. Upload and approve its media before publishing.");
     }catch(error){setStatus(error instanceof Error?error.message:"Unable to create album.");}
     finally{setBusy(false);}
@@ -147,6 +154,46 @@ export default function PastCampsAdmin() {
   const selected=albums.find(x=>x.id===selectedId)||null;
   const albumFiles=media.filter(x=>x.album_id===selectedId)
     .sort((a,b)=>a.sort_order-b.sort_order);
+
+  const reviewable=albumFiles.filter(x=>x.media_type==="photo" && x.upload_complete &&
+    !x.is_published && x.media_url);
+  const reviewBatch=selected?galleryPhotoBatch(albumFiles,selected.id,new Set(reviewIds),
+    item=>mediaEdits[item.id]||mediaDraft(item)):[];
+  const blockedReviewCount=reviewIds.length-reviewBatch.length;
+
+  function selectForReview(ids:string[]) {
+    setReviewIds(ids);setReviewConsent(false);setReviewErrors({});
+  }
+
+  async function approveSelectedPhotos() {
+    if(busy || !selected || !reviewConsent || !reviewBatch.length || blockedReviewCount)return;
+    setBusy(true);setStatus("");setReviewErrors({});
+    const saved=new Set<string>();
+    const errors:Record<string,string>={};
+    try {
+      for(const values of reviewBatch) {
+        try {
+          const result=await api("admin_gallery_update_media",values);
+          if(result.media?.id!==values.id || !result.media.is_published ||
+            !result.media.consent_confirmed)throw new Error("Could not verify the photo was saved.");
+          saved.add(values.id);
+          setMedia(current=>current.map(item=>item.id===values.id?
+            {...item,...values,...result.media,media_url:item.media_url}:item));
+          setMediaEdits(current=>({...current,[values.id]:mediaDraft(result.media)}));
+        }catch(error) {
+          errors[values.id]=error instanceof Error?error.message:"Could not save this photo.";
+        }
+      }
+      setReviewIds(ids=>ids.filter(id=>!saved.has(id)));
+      setReviewErrors(errors);
+      const failed=reviewBatch.length-saved.size;
+      setStatus(saved.size+" of "+reviewBatch.length+" selected photos saved. "+
+        (selected.is_published?"Saved photos are public.":"Saved photos stay private until you publish the album.")+
+        (failed?" "+failed+" could not be confirmed. Review the errors and retry.":""));
+    }finally {
+      setReviewConsent(false);setBusy(false);
+    }
+  }
 
   async function uploadBatch(items:UploadQueueItem[]) {
     if(!selected || !supabase || !items.length || busy)return;
@@ -285,7 +332,7 @@ export default function PastCampsAdmin() {
       {albums.map(album=><button key={album.id} type="button" className="camp-admin-album-tab"
         style={{borderColor: selectedId===album.id?"var(--forest)":"var(--line)"}}
         aria-pressed={selectedId===album.id}
-        onClick={()=>{setSelectedId(album.id);setUploadQueue([]);}} disabled={busy}>
+        onClick={()=>{setSelectedId(album.id);setUploadQueue([]);selectForReview([]);}} disabled={busy}>
         <strong>{album.title}</strong>
         <small>{album.is_published?"Public":"Private draft"} · {media.filter(x=>x.album_id===album.id).length} files</small>
       </button>)}
@@ -367,6 +414,34 @@ export default function PastCampsAdmin() {
         </details>
       </div>}
       {!albumFiles.length && <p className="section-copy">No media uploaded yet.</p>}
+      {reviewable.length>0 && <section className="notice" aria-label="Batch photo review" style={{marginBottom:20}}>
+        <h4>Review and approve photos together</h4>
+        <p>Preview each photo, add its description, and select only photos you have permission to share.
+          {selected.is_published?" Saved photos will appear on this public album.":" Approved photos will be included when you publish this album. The album stays private until then."}</p>
+        <div className="actions">
+          <button type="button" className="btn btn-secondary" disabled={busy || !reviewable.some(x=>
+            (mediaEdits[x.id]?.alt_text??x.alt_text).trim().length>=5)}
+            onClick={()=>selectForReview(reviewable.filter(x=>
+              (mediaEdits[x.id]?.alt_text??x.alt_text).trim().length>=5).map(x=>x.id))}>
+            Select all described photos
+          </button>
+          <button type="button" className="btn btn-secondary" disabled={busy||!reviewIds.length}
+            onClick={()=>selectForReview([])}>Clear selection</button>
+        </div>
+        <p role="status">{reviewIds.length} selected
+          {blockedReviewCount>0?" · "+blockedReviewCount+" not ready. Add a description or deselect those photos.":""}</p>
+        <label className="camp-media-check">
+          <input type="checkbox" checked={reviewConsent} disabled={busy||!reviewIds.length}
+            onChange={event=>setReviewConsent(event.target.checked)}/>
+          <span>I reviewed the selected photos and confirm everyone identifiable agreed to public sharing,
+            including guardian permission where relevant.</span>
+        </label>
+        <button type="button" className="btn btn-primary"
+          disabled={busy||!reviewConsent||!reviewBatch.length||blockedReviewCount>0}
+          onClick={()=>void approveSelectedPhotos()}>
+          {selected.is_published?"Approve & publish selected photos":"Save approval for selected photos"}
+        </button>
+      </section>}
       <div className="camp-admin-media-list">
         {albumFiles.map((item,index)=>{
           const edit=mediaEdits[item.id]||mediaDraft(item);
@@ -384,15 +459,22 @@ export default function PastCampsAdmin() {
               {item.media_type==="photo"?"Photo":"Video"} · {Math.round(item.bytes/1048576*10)/10} MB ·
               {item.is_published?" Public when album is public":" Hidden"}
             </p>
+            {reviewable.includes(item) && <label className="camp-media-check">
+              <input type="checkbox" checked={reviewIds.includes(item.id)} disabled={busy}
+                onChange={event=>selectForReview(event.target.checked?
+                  [...reviewIds,item.id]:reviewIds.filter(id=>id!==item.id))}/>
+              <strong>Select photo {index+1} for batch approval</strong>
+            </label>}
+            {reviewErrors[item.id] && <p className="notice" role="alert">{reviewErrors[item.id]}</p>}
             <div className="field"><label htmlFor={"camp-media-caption-"+item.id}>Caption</label>
               <textarea id={"camp-media-caption-"+item.id} rows={2} maxLength={700}
-                value={edit.caption} onChange={event=>update({caption:event.target.value})}/></div>
+                disabled={busy} value={edit.caption} onChange={event=>update({caption:event.target.value})}/></div>
             <div className="field"><label htmlFor={"camp-media-alt-"+item.id}>
               {item.media_type==="photo"?"Photo description (required to publish)":"Video description (optional)"}
             </label>
               <input id={"camp-media-alt-"+item.id} maxLength={200} value={edit.alt_text}
                 placeholder={item.media_type==="photo"?"Describe what this photo shows":"What does this video show?"}
-                onChange={event=>update({alt_text:event.target.value})}/></div>
+                onChange={event=>{update({alt_text:event.target.value});if(reviewIds.includes(item.id))setReviewConsent(false);}}/></div>
             <label className="camp-media-check">
               <input type="checkbox" checked={edit.consent_confirmed}
                 onChange={event=>update({consent_confirmed:event.target.checked})}/>

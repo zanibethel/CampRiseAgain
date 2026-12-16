@@ -20,3 +20,18 @@ export function canPublishGalleryMedia(media:{
 export function orderGalleryItems<T extends {sort_order:number;id:string}>(items:T[]):T[] {
   return [...items].sort((a,b)=>a.sort_order-b.sort_order || a.id.localeCompare(b.id));
 }
+
+export function galleryPhotoBatch<T extends {
+  id:string; album_id:string; media_type:GalleryMediaType;
+  media_url?:string|null; upload_complete:boolean; is_published:boolean;
+}>(items:T[],albumId:string, selectedIds:ReadonlySet<string>,
+  draftFor:(item:T)=>{caption:string;alt_text:string}) {
+  return items.flatMap(item=>{
+    if(item.album_id!==albumId || item.media_type!=="photo" || item.is_published ||
+      !item.media_url || !selectedIds.has(item.id))return [];
+    const draft=draftFor(item);
+    const values={id:item.id,media_type:item.media_type,caption:draft.caption.trim(),
+      alt_text:draft.alt_text.trim(),consent_confirmed:true,is_published:true};
+    return canPublishGalleryMedia({...values,upload_complete:item.upload_complete})?[values]:[];
+  });
+}

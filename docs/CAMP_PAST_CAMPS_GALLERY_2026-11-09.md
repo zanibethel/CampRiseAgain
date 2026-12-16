@@ -11,9 +11,9 @@
 In `/admin`, choose **Past Camps Gallery**.
 
 1. Create a titled album. Date, location, and description are optional. New albums are unpublished drafts.
-2. Select an album, then upload up to 10 photo/video files at a time.
+2. Select an album, then upload up to 100 photo/video files at a time.
 3. Add a caption; describe photos for accessibility.
-4. Review sharing permission for everyone identifiable in the image or video (including guardian permissions if relevant). Tick permission and **Publish** on each item, then **Save Media**.
+4. Review sharing permission for everyone identifiable in the image or video (including guardian permissions if relevant). For a group of photos, add a description to each, select the photos you reviewed, and confirm permission once for that selection. Save the selected photos; in an already public album, this publishes the selected photos. A private album stays private until published separately. For videos and individual edits, continue using **Save Media**.
 5. Tick **Show this album publicly** and **Save Album**. Visitors now see only items individually approved and published.
 6. Reorder media or albums using up/down buttons, edit captions, unpublish, or delete items. To delete an album, remove its files first.
 
