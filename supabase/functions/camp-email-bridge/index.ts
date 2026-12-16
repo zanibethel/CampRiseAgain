@@ -1159,14 +1159,13 @@ Deno.serve(async (request: Request) => {
         publish=params.is_published;
       if (!UUID.test(id) || typeof consent!=="boolean" ||
           typeof publish!=="boolean" ||
-          (publish && (!consent || alt.length<5 && params.media_type==="photo")))
-        return respond({ error:"Confirm consent and add a description before publishing a photo." },400);
-      const {data:old}=await db.from(MEDIA_TABLE).select("upload_complete,media_type")
+          (publish && !consent))
+        return respond({ error:"Confirm sharing permission before publishing media." },400);
+      const {data:old}=await db.from(MEDIA_TABLE).select("upload_complete")
         .eq("id",id).maybeSingle();
       if (!old) return respond({ error:"Media not found" },404);
-      if (publish && (!old.upload_complete || !consent ||
-          (old.media_type==="photo" && alt.length<5))) {
-        return respond({ error:"Finish uploading, confirm publication permission, and describe the photo first." },400);
+      if (publish && (!old.upload_complete || !consent)) {
+        return respond({ error:"Finish uploading and confirm sharing permission before publishing." },400);
       }
       const {data,error}=await db.from(MEDIA_TABLE)
         .update({caption,alt_text:alt,consent_confirmed:consent,

@@ -416,20 +416,18 @@ export default function PastCampsAdmin() {
       {!albumFiles.length && <p className="section-copy">No media uploaded yet.</p>}
       {reviewable.length>0 && <section className="notice" aria-label="Batch photo review" style={{marginBottom:20}}>
         <h4>Review and approve photos together</h4>
-        <p>Preview each photo, add its description, and select only photos you have permission to share.
+        <p>Preview each photo and select only photos you have permission to share. Descriptions are optional and help people using screen readers.
           {selected.is_published?" Saved photos will appear on this public album.":" Approved photos will be included when you publish this album. The album stays private until then."}</p>
         <div className="actions">
-          <button type="button" className="btn btn-secondary" disabled={busy || !reviewable.some(x=>
-            (mediaEdits[x.id]?.alt_text??x.alt_text).trim().length>=5)}
-            onClick={()=>selectForReview(reviewable.filter(x=>
-              (mediaEdits[x.id]?.alt_text??x.alt_text).trim().length>=5).map(x=>x.id))}>
-            Select all described photos
+          <button type="button" className="btn btn-secondary" disabled={busy}
+            onClick={()=>selectForReview(reviewable.map(x=>x.id))}>
+            Select all unpublished photos
           </button>
           <button type="button" className="btn btn-secondary" disabled={busy||!reviewIds.length}
             onClick={()=>selectForReview([])}>Clear selection</button>
         </div>
         <p role="status">{reviewIds.length} selected
-          {blockedReviewCount>0?" · "+blockedReviewCount+" not ready. Add a description or deselect those photos.":""}</p>
+          {blockedReviewCount>0?" · "+blockedReviewCount+" not ready. Refresh the album or deselect those photos.":""}</p>
         <label className="camp-media-check">
           <input type="checkbox" checked={reviewConsent} disabled={busy||!reviewIds.length}
             onChange={event=>setReviewConsent(event.target.checked)}/>
@@ -470,7 +468,7 @@ export default function PastCampsAdmin() {
               <textarea id={"camp-media-caption-"+item.id} rows={2} maxLength={700}
                 disabled={busy} value={edit.caption} onChange={event=>update({caption:event.target.value})}/></div>
             <div className="field"><label htmlFor={"camp-media-alt-"+item.id}>
-              {item.media_type==="photo"?"Photo description (required to publish)":"Video description (optional)"}
+              {item.media_type==="photo"?"Photo description (optional)":"Video description (optional)"}
             </label>
               <input id={"camp-media-alt-"+item.id} maxLength={200} value={edit.alt_text}
                 placeholder={item.media_type==="photo"?"Describe what this photo shows":"What does this video show?"}
@@ -489,7 +487,7 @@ export default function PastCampsAdmin() {
             {edit.is_published && !canPublishGalleryMedia({
               media_type:item.media_type,upload_complete:item.upload_complete,
               consent_confirmed:edit.consent_confirmed,alt_text:edit.alt_text,
-            }) && <p className="notice">To publish, confirm permission and describe the photo.</p>}
+            }) && <p className="notice">To publish, finish uploading and confirm sharing permission.</p>}
             <div className="actions" style={{gap:8}}>
               <button className="btn btn-primary" type="button" disabled={busy||!item.upload_complete}
                 onClick={()=>void command("admin_gallery_update_media",{

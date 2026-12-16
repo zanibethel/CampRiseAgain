@@ -12,8 +12,8 @@ In `/admin`, choose **Past Camps Gallery**.
 
 1. Create a titled album. Date, location, and description are optional. New albums are unpublished drafts.
 2. Select an album, then upload up to 100 photo/video files at a time.
-3. Add a caption; describe photos for accessibility.
-4. Review sharing permission for everyone identifiable in the image or video (including guardian permissions if relevant). For a group of photos, add a description to each, select the photos you reviewed, and confirm permission once for that selection. Save the selected photos; in an already public album, this publishes the selected photos. A private album stays private until published separately. For videos and individual edits, continue using **Save Media**.
+3. Captions and descriptions are optional. Descriptions help people using screen readers.
+4. Review sharing permission for everyone identifiable in the image or video (including guardian permissions if relevant). For a group of photos, select the photos you reviewed, and confirm permission once for that selection. Save the selected photos; in an already public album, this publishes the selected photos. A private album stays private until published separately. For videos and individual edits, continue using **Save Media**.
 5. Tick **Show this album publicly** and **Save Album**. Visitors now see only items individually approved and published.
 6. Reorder media or albums using up/down buttons, edit captions, unpublish, or delete items. To delete an album, remove its files first.
 
@@ -27,7 +27,7 @@ A draft **Fall Camp 2026** album was created based on the November 6, 2026 Austi
 - Videos are **not transcoded** and may retain location or camera metadata. Inspect/export without metadata before uploading when required.
 - The dedicated private Supabase Edge bridge checks a verified admin Supabase JWT plus a separate Vercel server bearer before issuing a two-hour signed upload authorization to a random storage path.
 - After upload, the Edge function checks storage file size and MIME before marking the media complete.
-- Database constraints prevent publication if approval or upload completion is missing; published photos require descriptive alt text.
+- Database constraints prevent publication if approval or upload completion is missing. Photo descriptions are optional.
 - Public reads only include albums with `is_published=true` and media with all of `is_published`, `upload_complete`, and `consent_confirmed`. Public media URLs are signed for 15 minutes and the page is rendered dynamically.
 - Private admin previews use short-lived signed URLs. Publishing visibility can be switched off immediately, but **previously issued signed media URLs may remain usable until expiration**. Do not upload material lacking permission.
 

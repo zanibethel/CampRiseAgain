@@ -14,8 +14,7 @@ export function canPublishGalleryMedia(media:{
   media_type:GalleryMediaType; upload_complete:boolean;
   consent_confirmed:boolean;alt_text:string;
 }):boolean {
-  return media.upload_complete && media.consent_confirmed &&
-    (media.media_type!=="photo" || media.alt_text.trim().length>=5);
+  return media.upload_complete && media.consent_confirmed;
 }
 export function orderGalleryItems<T extends {sort_order:number;id:string}>(items:T[]):T[] {
   return [...items].sort((a,b)=>a.sort_order-b.sort_order || a.id.localeCompare(b.id));
